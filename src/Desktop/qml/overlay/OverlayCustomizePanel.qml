@@ -66,14 +66,25 @@ Item {
                 /// The carried row has been let go and is settling into its slot (or
                 /// back into its own); the order changes when it has landed.
                 property bool dropping: false
-                readonly property real pitch: 34 + spacing
+                // Keep a uniform drag pitch even when a translated title or hint wraps.
+                readonly property bool stackArrows: width < 260
+                readonly property int rowHeight: {
+                    let tallest = stackArrows ? 44 : 34
+                    for (let i = 0; i < modules.count; ++i) {
+                        const item = modules.itemAt(i)
+                        if (item)
+                            tallest = Math.max(tallest, Math.ceil(item.implicitHeight))
+                    }
+                    return tallest
+                }
+                readonly property real pitch: rowHeight + spacing
                 // The rows are rebuilt after every change; the control that had the
                 // keyboard gets it back on the new row of the same module.
                 property string focusKey: ""
                 property string focusPart: ""
                 function keepFocus(key, part) { focusKey = key; focusPart = part }
                 // ↑ / ↓ move a module at once: each rebuilt row glides from the place
-                // its module held (MotionSlide). Rows are 34 px apart plus spacing, so
+                // its module held (MotionSlide). Each row advances by pitch, so
                 // the old place is the old index; a drag has already shown the order.
                 property var slideFrom: ({})
                 function moveBy(key, step) {
@@ -167,6 +178,7 @@ Item {
                 }
 
                 Repeater {
+                    id: modules
                     model: panel.controller.moduleRows
                     delegate: Rectangle {
                         id: row
@@ -177,7 +189,8 @@ Item {
                         readonly property bool dragging: list.dragKey === key
 
                         Layout.fillWidth: true
-                        implicitHeight: 34
+                        implicitHeight: labels.implicitHeight + 4
+                        Layout.preferredHeight: list.rowHeight
                         radius: Theme.radiusS
                         color: dragging ? Theme.fillStrong : Theme.insetBackground
                         border.width: 1
@@ -291,6 +304,7 @@ Item {
                             }
 
                             ColumnLayout {
+                                id: labels
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 spacing: 0
@@ -299,8 +313,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: row.modelData.title
                                     textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    ElideTip { floating: true }
+                                    wrapMode: Text.Wrap
                                     color: row.on ? Theme.textPrimary : Theme.textSecondary
                                     font.pixelSize: Theme.fs(12.5)
                                     font.weight: Font.DemiBold
@@ -310,16 +323,17 @@ Item {
                                     visible: text.length > 0
                                     text: row.modelData.hint || ""
                                     textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    ElideTip { floating: true }
+                                    wrapMode: Text.Wrap
                                     color: row.on ? Theme.textSecondary : Theme.textMuted
                                     font.pixelSize: Theme.fs(10.5)
                                 }
                             }
 
                             // `.cz-arrows`: shown while the pointer is on the row.
-                            RowLayout {
-                                spacing: 1
+                            GridLayout {
+                                columns: list.stackArrows ? 1 : 2
+                                columnSpacing: 1
+                                rowSpacing: 1
                                 opacity: rowHover.hovered || upButton.activeFocus || downButton.activeFocus ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: Theme.motionFast } }
                                 OverlayIconButton {

@@ -123,7 +123,8 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     text: column.jobName
                     horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.Wrap
                     color: Theme.textSecondary
                     font.pixelSize: 10
                 }

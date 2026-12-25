@@ -573,9 +573,7 @@ ColumnLayout {
                 text: qsTranslate("ReflectionDialog", "Ctrl+V · 图片立即保存到本条记录")
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11)
-                wrapMode: Text.WordWrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
                 // The popup's own window is 320 px wide: the tip floats over the desktop.
                 ElideTip { objectName: "pasteReflectionImageHintCompactTip"; floating: true }
             }

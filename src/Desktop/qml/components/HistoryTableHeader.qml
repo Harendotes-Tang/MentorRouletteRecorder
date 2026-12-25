@@ -59,7 +59,15 @@ Rectangle {
     signal sortRequested(string key)
     signal customizeRequested()
 
-    implicitHeight: 32
+    implicitHeight: {
+        let needed = 32
+        for (let i = 0; i < titles.count; ++i) {
+            const title = titles.itemAt(i)
+            if (title && title.width > 0)
+                needed = Math.max(needed, Math.ceil(title.implicitHeight) + 4)
+        }
+        return needed
+    }
     color: Theme.eorzea ? Theme.historyHeaderTint : "transparent"
 
     /// How far the title at \a index is moved by the carry. While a title is carried
@@ -277,6 +285,7 @@ Rectangle {
 
             delegate: Item {
                 id: cell
+                implicitHeight: headerLabel.implicitHeight
 
                 required property string modelData
                 required property int index
@@ -363,8 +372,7 @@ Rectangle {
                     font.pixelSize: Theme.fs(12)
                     font.weight: Theme.eorzea ? Font.Bold : Font.Normal
                     font.letterSpacing: Theme.eorzea ? 0.7 : 0
-                    elide: Text.ElideRight
-                    ElideTip {}
+                    wrapMode: Text.Wrap
                 }
 
                 Image {

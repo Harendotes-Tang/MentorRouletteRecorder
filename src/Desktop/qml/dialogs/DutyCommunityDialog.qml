@@ -2052,9 +2052,6 @@ MotionDialog {
                 renderType: Theme.bodyRenderType
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignRight
-                elide: Text.ElideRight
-                ElideTip {}
-                maximumLineCount: 2
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: root.note

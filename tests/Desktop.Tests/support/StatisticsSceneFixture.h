@@ -80,6 +80,7 @@ public:
     QString holdRegion;
     QList<QPointer<mr::BackendReply>> pending;
     QList<QPointer<mr::BackendReply>> pendingRows;
+    QJsonObject statusOverride;
     QJsonObject currentRunOverride;
     QJsonValue communityListOverride;
     QList<QJsonObject> communityListPages;
@@ -140,6 +141,11 @@ public:
                 });
                 return reply;
             }
+        }
+        if (!statusOverride.isEmpty() && messageType == QLatin1String("GetStatus")) {
+            auto *reply = new mr::BackendReply(QStringLiteral("fixture-status"), messageType, this);
+            QTimer::singleShot(0, reply, [reply, snapshot = statusOverride] { reply->succeed(snapshot); });
+            return reply;
         }
         if (!currentRunOverride.isEmpty() && messageType == QLatin1String("GetCurrentRun")) {
             auto *reply = new mr::BackendReply(QStringLiteral("fixture-current-run"), messageType, this);

@@ -24,6 +24,7 @@ CheckBox {
     contentItem: Text { renderType: Theme.bodyRenderType;
         textFormat: Text.PlainText
         text: control.text
+        wrapMode: Text.Wrap
         font: control.font
         color: control.enabled ? Theme.textPrimary : Theme.textMuted
         leftPadding: control.indicator && !control.mirrored ? control.indicator.width + control.spacing : 0

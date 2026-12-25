@@ -239,6 +239,7 @@ ColumnLayout {
             Text { text: "*"; color: Theme.accent; font.pixelSize: Theme.fs(12); font.bold: true }
         }
         StyledTextField {
+            id: reasonInput
             objectName: "reasonField"
             enabled: !step.wizard.recordSaved
             Layout.fillWidth: true
@@ -246,8 +247,19 @@ ColumnLayout {
             // Of the two examples, Tab enters the first. Stored in its source text
             // when left as it was (Theme.storedReason).
             exampleText: qsTranslate("SystemReason", "程序未运行时手动补录")
-            placeholderText: qsTr("例如：程序未运行时手动补录；网络中断但实际已通关") + exampleHint
+            readonly property string example: qsTr("例如：程序未运行时手动补录；网络中断但实际已通关") + exampleHint
+            TextMetrics { id: reasonHint; font: reasonInput.font; text: reasonInput.example }
+            placeholderText: reasonHint.advanceWidth <= width - leftPadding - rightPadding ? example : ""
             onTextChanged: step.wizard.reasonText = text
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: !reasonInput.placeholderText.length && !reasonInput.text.length
+            text: reasonInput.example
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fs(12)
+            color: Theme.textSecondary
+            wrapMode: Text.Wrap
         }
     }
 

@@ -147,48 +147,52 @@ ColumnLayout {
                               || (typeof Runtime.tts !== "undefined" && Runtime.tts && Runtime.tts.available))
                               ? Theme.textSecondary : Theme.orangeText
 
-            AppButton {
-                objectName: "openSpeechSettingsButton"
-                visible: voiceRow.voiceMissing
-                variant: "ghost"
-                compact: true
-                text: qsTr("打开 Windows 语音设置")
-                onClicked: Runtime.tts.openSpeechSettings()
-            }
-
-            StyledComboBox {
-                id: voiceCombo
-
-                objectName: "ttsVoiceCombo"
-                // A switch chooses another voice (the new language's); the
-                // Binding below follows the service, so no row is put back.
-                keepsRowAcrossLanguages: false
-                Layout.preferredWidth: 330
-                enabled: tab.voiceRows.length > 0
-                model: tab.voiceRows
-                textRole: "label"
-                valueRole: "id"
-                // 两组：本机语音在前，在线语音在后。
-                sectionRole: tab.localVoiceCount < tab.voiceRows.length ? "group" : ""
-                sectionLabel: function(value) {
-                    return value === "online" ? qsTr("在线语音 · 需配置密钥")
-                                              : qsTr("本机语音 · 已安装 · Windows 自带")
-                }
-                displayText: tab.voiceRows.length > 0 ? currentText : qsTr("没有可选的本机语音")
-
-                // Selecting writes currentIndex and would destroy an inline
-                // binding; as in SliderRow, this keeps the box on the voice the
-                // service reports.
-                Binding {
-                    target: voiceCombo
-                    property: "currentIndex"
-                    value: tab.indexOfVoice(tab.voiceIdValue)
-                    restoreMode: Binding.RestoreNone
+            ColumnLayout {
+                spacing: 6
+                AppButton {
+                    objectName: "openSpeechSettingsButton"
+                    visible: voiceRow.voiceMissing
+                    variant: "ghost"
+                    compact: true
+                    text: qsTr("打开 Windows 语音设置")
+                    onClicked: Runtime.tts.openSpeechSettings()
                 }
 
-                onActivated: function(index) {
-                    if (index >= 0 && index < tab.voiceRows.length)
-                        tab.chooseVoice(tab.voiceRows[index].id)
+                StyledComboBox {
+                    id: voiceCombo
+
+                    objectName: "ttsVoiceCombo"
+                    // A switch chooses another voice (the new language's); the
+                    // Binding below follows the service, so no row is put back.
+                    keepsRowAcrossLanguages: false
+                    fitOptions: true
+                    Layout.preferredWidth: Math.min(voiceRow.width * 0.65, Math.max(330, implicitWidth))
+                    enabled: tab.voiceRows.length > 0
+                    model: tab.voiceRows
+                    textRole: "label"
+                    valueRole: "id"
+                    // 两组：本机语音在前，在线语音在后。
+                    sectionRole: tab.localVoiceCount < tab.voiceRows.length ? "group" : ""
+                    sectionLabel: function(value) {
+                        return value === "online" ? qsTr("在线语音 · 需配置密钥")
+                                                  : qsTr("本机语音 · 已安装 · Windows 自带")
+                    }
+                    displayText: tab.voiceRows.length > 0 ? currentText : qsTr("没有可选的本机语音")
+
+                    // Selecting writes currentIndex and would destroy an inline
+                    // binding; as in SliderRow, this keeps the box on the voice the
+                    // service reports.
+                    Binding {
+                        target: voiceCombo
+                        property: "currentIndex"
+                        value: tab.indexOfVoice(tab.voiceIdValue)
+                        restoreMode: Binding.RestoreNone
+                    }
+
+                    onActivated: function(index) {
+                        if (index >= 0 && index < tab.voiceRows.length)
+                            tab.chooseVoice(tab.voiceRows[index].id)
+                    }
                 }
             }
         }
@@ -302,8 +306,7 @@ ColumnLayout {
                 color: Theme.textSecondary
                 font.family: Theme.monoFamily
                 font.pixelSize: Theme.fs(12)
-                elide: Text.ElideRight
-                ElideTip {}
+                wrapMode: Text.Wrap
             }
         }
 
@@ -324,11 +327,13 @@ ColumnLayout {
                 onCommitted: function(text) { Runtime.settings.templateEntered = text }
             }
             TemplateField {
+                Layout.columnSpan: 2
                 label: qsTr("通关")
                 value: Runtime.settings.templateCompleted
                 onCommitted: function(text) { Runtime.settings.templateCompleted = text }
             }
             TemplateField {
+                Layout.columnSpan: 2
                 label: qsTr("异常结束")
                 value: Runtime.settings.templateAborted
                 onCommitted: function(text) { Runtime.settings.templateAborted = text }

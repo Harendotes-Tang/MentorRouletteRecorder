@@ -157,8 +157,7 @@ ColumnLayout {
                                                   : step.wizard.entryOptions[1].desc)
             color: Theme.textMuted
             font.pixelSize: Theme.fs(11)
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
         }
     }
 

@@ -235,10 +235,6 @@ ColumnLayout {
                 GridLayout {
                     id: summaryGrid
 
-                    // Set when the duty name takes its second line; the columns then
-                    // hang from the top so their labels stay level.
-                    property bool dutyWrapped: false
-
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -250,11 +246,8 @@ ColumnLayout {
 
                     Repeater {
                         model: [
-                            // A long duty name (most English and Japanese ones) takes a
-                            // second line instead of an ellipsis; the others stay on one.
                             {
                                 k: qsTranslate("ReflectionDialog", "副本"),
-                                wraps: true,
                                 v: Theme.dutyName(formViewport.dialog.runData) || qsTranslate("ReflectionDialog", "未知副本")
                             },
                             {
@@ -277,7 +270,7 @@ ColumnLayout {
 
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            Layout.alignment: summaryGrid.dutyWrapped ? Qt.AlignLeft | Qt.AlignTop : Qt.AlignLeft | Qt.AlignVCenter
+                            Layout.alignment: Qt.AlignLeft | Qt.AlignTop
                             spacing: 2
 
                             Text {
@@ -298,12 +291,7 @@ ColumnLayout {
                                 font.features: ({
                                         "tnum": 1
                                     })
-                                wrapMode: summaryItem.modelData.wraps === true ? Text.WordWrap : Text.NoWrap
-                                maximumLineCount: summaryItem.modelData.wraps === true ? 2 : 1
-                                elide: Text.ElideRight
-                                ElideTip {}
-                                onLineCountChanged: if (summaryItem.modelData.wraps === true)
-                                    summaryGrid.dutyWrapped = lineCount > 1
+                                wrapMode: Text.Wrap
                             }
                         }
                     }

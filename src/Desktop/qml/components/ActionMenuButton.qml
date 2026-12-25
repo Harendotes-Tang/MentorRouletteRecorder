@@ -219,8 +219,7 @@ AppButton {
                                                 renderType: Theme.bodyRenderType
                                                 Layout.fillWidth: true
                                                 textFormat: Text.PlainText
-                                                elide: Text.ElideRight
-                                                ElideTip {}
+                                                wrapMode: Text.Wrap
                                                 text: entry.modelData.label
                                                 color: Theme.textPrimary
                                                 font.pixelSize: Theme.fs(13)

@@ -189,9 +189,11 @@ ColumnLayout {
             Item { Layout.fillWidth: true }
         }
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 8
+            columns: width >= 300 + columnSpacing + searchField.hintWidth ? 2 : 1
+            columnSpacing: 8
+            rowSpacing: 8
 
             SegmentedControl {
                 objectName: "partyFilter"
@@ -206,6 +208,8 @@ ColumnLayout {
                 id: searchField
 
                 objectName: "dutySearchField"
+                TextMetrics { id: searchHint; font: searchField.font; text: searchField.placeholderText }
+                readonly property real hintWidth: Math.ceil(searchHint.advanceWidth) + leftPadding + 12
                 Layout.fillWidth: true
                 searchField: true
                 text: step.wizard.dutyQuery
@@ -396,7 +400,7 @@ ColumnLayout {
 
                     objectName: "dutyRow_" + (modelData.preservesRunDuty ? "run" : modelData.content_id)
                     width: dutyList.width
-                    height: 36
+                    height: Math.max(36, dutyName.implicitHeight + 10)
                     // The chosen plate is dutyGlide's; a row draws only its hover fill.
                     color: rowHover.hovered ? Theme.fill : Theme.clear(Theme.fill)
                     Behavior on color {
@@ -472,14 +476,14 @@ ColumnLayout {
 
                         Text {
                             Layout.fillWidth: true
+                            id: dutyName
                             text: Theme.dutyChoiceLabel(dutyRow.modelData)
                             textFormat: Text.PlainText
                             color: Theme.blend(Theme.textPrimary, Theme.eorzea ? Theme.gold2 : Theme.accent,
                                                dutyRow.plateLevel)
                             font.pixelSize: Theme.fs(13)
                             font.weight: Font.DemiBold
-                            elide: Text.ElideMiddle
-                            ElideTip {}
+                            wrapMode: Text.Wrap
                         }
 
                         Tag {

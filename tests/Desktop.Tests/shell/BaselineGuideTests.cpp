@@ -56,7 +56,7 @@ void checkPageTour(Shell &shell, QObject *tour, int page, const QString &style,
     QCOMPARE(icon->property("source").toUrl(), expectedIcon);
     QVERIFY(icon->isVisible() && skip->isVisible());
     if (shell.enableLanguage && page == 0)
-        QCOMPARE(heading->property("text").toString(), QStringLiteral("Check recording status"));
+        QCOMPARE(heading->property("text").toString(), QStringLiteral("Check automatic recording status"));
     QTRY_VERIFY(next->hasActiveFocus());
     QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
     QGuiApplication::sendEvent(window, &repeat);
@@ -868,7 +868,7 @@ private Q_SLOTS:
         QTRY_VERIFY(first->hasActiveFocus());
         if (shell.enableLanguage) {
             QCOMPARE(closeButton->property("tip").toString(), QStringLiteral("Close"));
-            QVERIFY(shell.visibleTexts().contains(QStringLiteral("Check capture, add runs and track progress")));
+            QVERIFY(shell.visibleTexts().contains(QStringLiteral("Check capture status, add past runs and track achievement progress")));
         }
         auto *chooser = shell.item(QStringLiteral("tourPanel"));
         QVERIFY(chooser && closeButton->isVisible());

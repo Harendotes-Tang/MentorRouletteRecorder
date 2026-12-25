@@ -137,8 +137,9 @@ ColumnLayout {
 
             StyledComboBox {
                 id: displayTimeZoneBox
+                fitOptions: true
                 objectName: "displayTimeZoneBox"
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: Math.min(380, Math.max(300, implicitWidth))
                 // The row is put back by value below, whatever rebuilt the list.
                 keepsRowAcrossLanguages: false
                 textRole: "text"
@@ -315,8 +316,9 @@ ColumnLayout {
             label: qsTr("提醒方式")
             description: qsTr("独立小窗不抢键盘焦点；浮窗关闭时只保留待办。关闭提醒不会删除草稿。")
             StyledComboBox {
+                fitOptions: true
                 objectName: "promptPresentationControl"
-                Layout.preferredWidth: 230
+                Layout.preferredWidth: Math.max(230, implicitWidth)
                 model: [qsTr("独立小窗"), qsTr("浮窗提示"), qsTr("仅保留待办")]
                 currentIndex: Runtime.settings.promptPresentation === "floating" ? 1 : Runtime.settings.promptPresentation === "inbox" ? 2 : 0
                 onActivated: Runtime.settings.promptPresentation = ["window", "floating", "inbox"][currentIndex]

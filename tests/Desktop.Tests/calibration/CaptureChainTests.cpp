@@ -49,7 +49,7 @@ public:
         if (QString::fromUtf8(sourceText)
             == QString::fromUtf8("尚未安装 Npcap 驱动，暂时不能自动记录。请按「捕获诊断」中的说明安装。"))
             return QString::fromUtf8("The Npcap driver isn't installed, so automatic recording is unavailable "
-                                     "for now. Install it as described in “Capture diagnostics”.");
+                                     "for now. Install it as described in “Diagnostics”.");
         return {};
     }
 };
@@ -462,7 +462,7 @@ private slots:
 
     // Audit 2026-11-26 K2-4: the same in another interface language. The pointer was
     // removed by a pattern over the zh-CN / zh-TW wording, so the English sentence kept
-    // "Install it as described in “Capture diagnostics”" while the steps were hidden.
+    // "Install it as described in “Diagnostics”" while the steps were hidden.
     void aKeptNpcapIncidentDoesNotPointAtHiddenStepsInAnotherLanguage()
     {
         NpcapSentenceTranslator english;
@@ -479,14 +479,14 @@ private slots:
                            {QStringLiteral("profile_status"), QStringLiteral("VERIFIED")}};
         QVERIFY(scene.open());
         QTRY_COMPARE(scene.app->recording()->state(), QStringLiteral("blocked"));
-        QVERIFY(scene.app->recording()->message().contains(QStringLiteral("Capture diagnostics")));
+        QVERIFY(scene.app->recording()->message().contains(QStringLiteral("Diagnostics")));
 
         source->setConnected(false);
         QVERIFY(!scene.app->backendConnected());
         QCOMPARE(scene.app->recording()->state(), QStringLiteral("blocked"));
         QTRY_VERIFY(!scene.text(QStringLiteral("captureHeroText")).isEmpty());
         const QString hero = scene.text(QStringLiteral("captureHeroText"));
-        QVERIFY2(!hero.contains(QStringLiteral("Capture diagnostics")) && !hero.contains(QStringLiteral("described")),
+        QVERIFY2(!hero.contains(QStringLiteral("Diagnostics")) && !hero.contains(QStringLiteral("described")),
                  qPrintable(hero));
         QVERIFY2(hero.contains(QStringLiteral("Npcap")), qPrintable(hero));
     }

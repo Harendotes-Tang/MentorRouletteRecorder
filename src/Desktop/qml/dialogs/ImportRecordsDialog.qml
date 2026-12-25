@@ -804,9 +804,8 @@ MotionDialog {
                     }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 5
-                        ImportCheckBox { objectName: "importSelectAll"; text: qsTr("全选整批可导入"); checked: dialog.allImportableSelected; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid; onClicked: { dialog.flushEditors(); dialog.controller.setAllImportableSelected(checked) } }
-                        Item { Layout.fillWidth: true }
-                        AppButton { objectName: "importBatchOpen"; text: qsTr("批量设置"); compact: true; Layout.preferredWidth: 72; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && dialog.controller.selectedCount > 0; onClicked: dialog.openBatch() }
+                        ImportCheckBox { objectName: "importSelectAll"; Layout.fillWidth: true; Layout.minimumWidth: 0; text: qsTr("全选整批可导入"); checked: dialog.allImportableSelected; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid; onClicked: { dialog.flushEditors(); dialog.controller.setAllImportableSelected(checked) } }
+                        AppButton { objectName: "importBatchOpen"; text: qsTr("批量设置"); compact: true; Layout.minimumWidth: 72; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && dialog.controller.selectedCount > 0; onClicked: dialog.openBatch() }
                     }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
@@ -871,7 +870,7 @@ MotionDialog {
                             readonly property var importRow: entry.row || ({})
                             readonly property var importCandidate: importRow.candidate || ({})
                             readonly property int sourceRowNumber: dialog.rowNumber(importRow, entry.originalIndex)
-                            width: candidateList.width; height: groupHeader ? 27 : 67
+                            width: candidateList.width; height: groupHeader ? 27 : Math.max(67, candidateLabels.implicitHeight + 12)
                             Text {
                                 textFormat: Text.PlainText
                                 anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 3; visible: parent.groupHeader
@@ -898,9 +897,10 @@ MotionDialog {
                                         Accessible.name: qsTr("选择导入第 %1 行").arg(sourceRowNumber)
                                     }
                                     ColumnLayout {
+                                        id: candidateLabels
                                         Layout.fillWidth: true; spacing: 3
-                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(sourceRowNumber, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
-                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.jobNameOf(importCandidate) || qsTr("职业未知")) + (importCandidate.reflection_text ? " · " + importCandidate.reflection_text.replace(/\s+/g, " ") : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
+                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(sourceRowNumber, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); wrapMode: Text.Wrap }
+                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.jobNameOf(importCandidate) || qsTr("职业未知")) + (importCandidate.reflection_text ? " · " + importCandidate.reflection_text.replace(/\s+/g, " ") : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
                                         Text {
                                             objectName: "importReviewStatus" + entry.originalIndex
                                             readonly property bool attention: dialog.rowNeedsAttention(importRow)
@@ -909,7 +909,7 @@ MotionDialog {
                                             text: attention && timeText ? dialog.statusLabel(importRow) + " · " + timeText
                                                                         : timeText || dialog.statusLabel(importRow)
                                             color: attention ? Theme.orangeText : Theme.textMuted
-                                            font.pixelSize: Theme.fs(10); elide: Text.ElideRight
+                                            font.pixelSize: Theme.fs(10); wrapMode: Text.Wrap
                                         }
                                     }
                                 }
@@ -1219,7 +1219,6 @@ MotionDialog {
                                                     width: suggestionsList.width
                                                     text: label
                                                     font.pixelSize: Theme.fs(12)
-                                                    elideMode: Text.ElideMiddle
                                                     highlighted: live && key === dutyNameField.currentKey
                                                     animateEntry: born >= 0 && Date.now() - born < 200
                                                     delayForRow: () => live
@@ -1367,7 +1366,18 @@ MotionDialog {
             Item { id: startZone; visible: !dialog.hasRows; Layout.fillWidth: true; Layout.preferredHeight: sourceZone.implicitHeight }
             ColumnLayout {
                 visible: dialog.hasRows; Layout.fillWidth: true; spacing: 2
-                Text { objectName: "importSelectedCount"; textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.controller && dialog.controller.selectedCount > 0 ? qsTr("已勾选 %1 条").arg(dialog.controller.selectedCount) : qsTr("还没有勾选记录"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
+                Text {
+                    objectName: "importSelectedCount"
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: implicitHeight
+                    text: dialog.controller && dialog.controller.selectedCount > 0
+                        ? qsTr("已勾选 %1 条").arg(dialog.controller.selectedCount) : qsTr("还没有勾选记录")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fs(11)
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                }
                 Text {
                     objectName: "importSelectionHint"
                     readonly property int pendingJobs: dialog.controller ? dialog.controller.pendingJobSelectedCount : 0
@@ -1376,7 +1386,7 @@ MotionDialog {
                     text: waitingForBaseline ? qsTr("起始次数尚未读取，读取后才能导入")
                         : pendingJobs > 0 ? qsTr("%1 条已勾选记录的职业待确认，确认后才能导入").arg(pendingJobs)
                         : dialog.controller && dialog.controller.previewValid ? qsTr("核对后勾选需要导入的记录") : qsTr("修改后请重新校验")
-                    color: waitingForBaseline || pendingJobs > 0 ? Theme.orangeText : Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight
+                    color: waitingForBaseline || pendingJobs > 0 ? Theme.orangeText : Theme.textMuted; font.pixelSize: Theme.fs(10); wrapMode: Text.Wrap
                     AppToolTip { visible: selectionHintHover.hovered && parent.truncated; text: parent.text }
                     HoverHandler { id: selectionHintHover }
                 }
@@ -1428,7 +1438,8 @@ MotionDialog {
             }
             StyledComboBox {
                 id: timeZonePreset
-                objectName: "importTimeZonePreset"; Layout.preferredWidth: dialog.hasRows ? 174 : 200; enabled: !dialog.inputLocked
+                fitOptions: true
+                objectName: "importTimeZonePreset"; Layout.preferredWidth: Math.max(dialog.hasRows ? 174 : 200, implicitWidth); enabled: !dialog.inputLocked
                 model: dialog.timeZoneOptions; textRole: "text"; currentIndex: Theme.live(dialog.timeZoneChoiceIndex())
                 onActivated: function(index) { const zone = model[index].value; dialog.customTimeZoneSelected = zone === ""; if (zone !== "" && dialog.controller) dialog.controller.timeZone = zone }
                 Accessible.name: qsTr("截图或表格上的时间所在地区")

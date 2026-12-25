@@ -307,11 +307,10 @@ GridLayout {
                 objectName: "shareDonutCaption"
                 width: parent.width
                 text: root.hotItem ? root.hotItem.label : root.caption
+                wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11)
-                elide: Text.ElideRight
-                ElideTip {}
                 horizontalAlignment: Text.AlignHCenter
             }
 
@@ -434,9 +433,6 @@ GridLayout {
                         text: legendRow.modelData.label
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        ElideTip {}
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(12)
                     }

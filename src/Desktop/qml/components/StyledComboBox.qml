@@ -10,6 +10,25 @@ ComboBox {
     // Popup rows show `job_id`'s framed glyph and its role icon; the closed
     // field keeps the plain text.
     property bool showJobIcons: false
+    // Opt in only for short, bounded option lists. A long catalogue (e.g.
+    // calendar years) should still be measured lazily when its popup opens.
+    property bool fitOptions: false
+    FontMetrics {
+        id: valueFontMetrics
+        font: valueRoll.font
+    }
+    readonly property real fittedOptionWidth: fitOptions ? measureOptions() : 0
+    function measureOptions() {
+        Theme.trackBindingDependency(control.model)
+        Theme.trackBindingDependency(control.textRole)
+        Theme.trackBindingDependency(valueFontMetrics.font)
+        let widest = 0
+        for (let i = 0; i < control.count; ++i) {
+            const label = control.textAt(i)
+            widest = Math.max(widest, valueFontMetrics.advanceWidth(label), valueFontMetrics.boundingRect(label).width)
+        }
+        return widest
+    }
     // Optional group headers in the popup: the model role that groups the rows
     // (rows of one group must be adjacent) and the header text for a value.
     property string sectionRole: ""
@@ -254,7 +273,7 @@ ComboBox {
     // the text differently is shown at once.
     Timer { id: rollHold; interval: 100 }
     contentItem: Item {
-        implicitWidth: Math.ceil(naturalMetrics.advanceWidth) + 10 + 24
+        implicitWidth: Math.ceil(Math.max(naturalMetrics.advanceWidth, control.fittedOptionWidth)) + 10 + 24
         implicitHeight: valueRoll.implicitHeight
 
         // The width the value wants. Kept apart from valueMetrics: a TextMetrics notifies
@@ -351,7 +370,9 @@ ComboBox {
             popup.listing = true
             optionList.forceLayout()
             placement.place(popup.wantedHeight)
-            if (popup.widestText < 0) {
+            if (control.fitOptions) {
+                popup.widestText = control.fittedOptionWidth
+            } else if (popup.widestText < 0) {
                 let widest = 0
                 for (let index = 0; index < control.count; ++index) {
                     optionMetrics.text = control.textAt(index)
@@ -401,8 +422,7 @@ ComboBox {
                     color: Theme.textMuted
                     font.pixelSize: Theme.fs(11)
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    ElideTip {}
+                    wrapMode: Text.Wrap
                 }
             }
         }

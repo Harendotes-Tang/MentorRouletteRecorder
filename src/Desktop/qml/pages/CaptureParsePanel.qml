@@ -233,8 +233,7 @@ Card {
                     textFormat: Text.PlainText
                     color: Theme.eorzea ? Theme.textSecondary : Theme.textMuted
                     font.pixelSize: Theme.fs(11)
-                    elide: Text.ElideRight
-                    ElideTip {}
+                    wrapMode: Text.Wrap
                 }
 
                 Text {

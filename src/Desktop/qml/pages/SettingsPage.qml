@@ -53,6 +53,7 @@ Item {
     signal openImportRequested()
     signal openReleaseNotesRequested()
     property bool releaseNotesAvailable: false
+    property real reservedBottom: 0
 
     // Remembered for the session: Main.qml creates the page once and only hides
     // it. --settings-tab opens a given tab for a screenshot.
@@ -166,6 +167,7 @@ Item {
                 id: scroll
 
                 objectName: "settingsScroll"
+                Layout.bottomMargin: Math.max(0, page.reservedBottom)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: width

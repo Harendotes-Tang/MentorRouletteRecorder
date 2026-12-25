@@ -11,14 +11,18 @@ ColumnLayout {
 
     property string title: ""
     property string subtitle: ""
+    property bool wrapSubtitle: false
+    property bool stackActions: false
     default property alias actions: actionRow.data
 
     Layout.fillWidth: true
     spacing: 10
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 16
+        columns: root.stackActions ? 2 : 3
+        columnSpacing: 16
+        rowSpacing: 8
 
         HeadingLabel {
             text: root.title
@@ -34,13 +38,15 @@ ColumnLayout {
             color: Theme.textSecondary
             // workbench: the subtitle next to the h2 is t5.
             font.pixelSize: Theme.eorzea ? 13 : 12
-            elide: Text.ElideRight
+            wrapMode: root.wrapSubtitle ? Text.Wrap : Text.NoWrap
+            elide: root.wrapSubtitle ? Text.ElideNone : Text.ElideRight
             ElideTip {}
         }
 
         RowLayout {
             id: actionRow
-            Layout.alignment: Qt.AlignBottom
+            Layout.columnSpan: root.stackActions ? 2 : 1
+            Layout.alignment: Qt.AlignBottom | Qt.AlignRight
             spacing: 8
         }
     }

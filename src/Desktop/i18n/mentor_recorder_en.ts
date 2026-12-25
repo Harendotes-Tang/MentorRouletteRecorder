@@ -41,7 +41,7 @@
     </message>
     <message>
         <source>正在读取已保存的目标和起始次数，读取完成后才能修改和保存。</source>
-        <translation>Loading the saved goal and starting count. You can edit and save once it has loaded.</translation>
+        <translation>Loading the saved goal and starting count. You can edit and save them once loading is complete.</translation>
     </message>
     <message>
         <source>从 0 开始</source>
@@ -88,7 +88,7 @@
     </message>
     <message>
         <source>等待识别</source>
-        <translation>Waiting</translation>
+        <translation>Awaiting recognition</translation>
     </message>
     <message>
         <source>匹配成功</source>
@@ -100,11 +100,11 @@
     </message>
     <message>
         <source>继续识别中，记录照常进行</source>
-        <translation>Still recognizing; recording continues as usual</translation>
+        <translation>Still checking. Recording continues as usual.</translation>
     </message>
     <message>
         <source>等待进本后确认</source>
-        <translation>Confirmed once you enter the duty</translation>
+        <translation>Awaiting confirmation after duty entry</translation>
     </message>
     <message>
         <source>进本</source>
@@ -124,7 +124,7 @@
     </message>
     <message>
         <source>暂未识别，职业先记为未知</source>
-        <translation>Not yet; unknown for now</translation>
+        <translation>Not yet recognized. Job recorded as unknown for now.</translation>
     </message>
     <message>
         <source>本机校准</source>
@@ -211,11 +211,11 @@
     </message>
     <message>
         <source>校准完成，已经可以正常记录</source>
-        <translation>Calibration done — recording normally</translation>
+        <translation>Calibration complete. Ready to record normally.</translation>
     </message>
     <message>
         <source>已经可以自动记录，后台仍在完善校准。</source>
-        <translation>Automatic recording is on; calibration is still being refined in the background.</translation>
+        <translation>Automatic recording is available. Calibration is still being refined in the background.</translation>
     </message>
     <message>
         <source>共享校准已通过检查，同意使用后就能开始记录。</source>
@@ -318,11 +318,11 @@
     </message>
     <message>
         <source>团队任务</source>
-        <translation>Normal Raids</translation>
+        <translation>Alliance Raids</translation>
     </message>
     <message>
         <source>大型任务</source>
-        <translation>Alliance Raids</translation>
+        <translation>Normal Raids</translation>
     </message>
     <message>
         <source>指导者任务</source>
@@ -393,7 +393,7 @@
     </message>
     <message>
         <source>下方是将公开的完整 JSON。仅包含区服、版本、随机编号及判据或报文元数据，不含原始报文、角色、IP、设备标识和精确游戏时间线。</source>
-        <translation>Below is the full JSON that will be made public. It contains only the server region, version, roulette IDs and criteria or packet metadata — no raw packets, characters, IPs, device identifiers or exact game timeline.</translation>
+        <translation>Below is the full JSON that will be made public. It contains only the region, version, randomly generated IDs and criteria or packet metadata — no raw packets, character information, IP addresses, device identifiers or exact gameplay timeline.</translation>
     </message>
     <message>
         <source>提交后，你的 GitHub 账号、Issue 时间和摘要会公开，编辑或删除也可能留下历史及副本。预览和取消不会上传、复制或打开浏览器。</source>
@@ -592,7 +592,7 @@
     </message>
     <message>
         <source>已导出证据路径，含原始负载时请仅交给维护者</source>
-        <translation>Exported evidence path; if it contains raw payloads, give it only to the maintainer</translation>
+        <translation>Path to exported evidence. If the evidence contains raw payloads, share it only with the maintainer.</translation>
     </message>
     <message>
         <source>推断</source>
@@ -614,11 +614,11 @@
         <source>这次还没有任何观测。
 在捕获诊断页开启候选验证，先启动本软件再登录游戏，打一次本再回来看。</source>
         <translation>No observations yet.
-Turn on candidate validation on the Capture diagnostics page, start this app before logging in to the game, run a duty, then come back.</translation>
+Turn on candidate validation on the Diagnostics page, start this app before logging in to the game, run a duty, then come back.</translation>
     </message>
     <message>
         <source>前往捕获诊断</source>
-        <translation>Go to Capture diagnostics</translation>
+        <translation>Go to Diagnostics</translation>
     </message>
     <message>
         <source>收起报文明细</source>
@@ -729,15 +729,15 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>已选用推荐（%1 项）</source>
-        <translation>Using recommended (%1)</translation>
+        <translation>Using recommended packets (%1)</translation>
     </message>
     <message>
         <source>选用推荐（排本 + 弹窗 + 识别，%1 项）</source>
-        <translation>Use recommended (queue + pop + recognition, %1)</translation>
+        <translation>Use recommended packets (queue + pop + recognition, %1)</translation>
     </message>
     <message>
         <source>勾选排本、副本查找器与副本及职业识别组里可以保存的报文；进本／换区那组默认不保存。</source>
-        <translation>Check the packets to save in the Queue, Duty Finder and Duty &amp; job recognition groups; the Entry / zone change group isn&apos;t saved by default.</translation>
+        <translation>Selects all eligible packets in the Queue, Duty Finder (pop) and Duty &amp; job recognition groups. Packets in the Entry / zone change group are excluded by default.</translation>
     </message>
     <message>
         <source>全部清除</source>
@@ -749,7 +749,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>勾选后仅保存这些报文的完整负载，每条最多 512 字节；超出上限不保存负载，不截取前缀。未勾选的报文不保存内容。一般按“选用推荐”即可，不需要理解报文编号。</source>
-        <translation>Only the full payloads of checked packets are saved, up to 512 bytes each; a larger payload isn&apos;t saved at all rather than truncated. Unchecked packets have no content saved. “Use recommended” is usually enough — no need to understand packet numbers.</translation>
+        <translation>Only the full payloads of selected packets are saved, up to 512 bytes each. Larger payloads are skipped entirely, without saving even the first few bytes. No content is saved for unselected packets. “Use recommended packets” is usually enough — no need to understand packet numbers.</translation>
     </message>
     <message>
         <source>先在右上角开启候选验证，才能更改保存列表。</source>
@@ -797,7 +797,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>只接受候选档案已声明、不混淆且长度上限不超过 512 字节的报文；其余会被拒绝。</source>
-        <translation>Only packets the candidate profile declares, that are unambiguous and capped at 512 bytes are accepted; others are rejected.</translation>
+        <translation>Only unambiguous packets defined in the candidate profile with a maximum length of 512 bytes or less are accepted. All others are rejected.</translation>
     </message>
     <message>
         <source>每条完整负载 ≤512 字节，最多 20,000 条／30 天。关闭不会抹除既有证据；专用导出会附带这些负载，请只交给维护者。</source>
@@ -840,15 +840,15 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
-        <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter and will keep retrying. You can also choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
+        <translation>The app can&apos;t open the game&apos;s adapter right now, so it&apos;s listening on another adapter and will retry automatically. You can also choose the game&apos;s adapter here. If you pick the wrong one, you can switch back to Automatic at any time.</translation>
     </message>
     <message>
         <source>网卡较多，自动检测只试了其中一部分，试过的都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
-        <translation>There are many adapters, and automatic detection tried only some of them; none of those it tried could be opened. You can choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
+        <translation>There are many adapters, so automatic detection tried only some of them and couldn&apos;t open any of those it tried. You can choose the game&apos;s adapter here. If you pick the wrong one, you can switch back to Automatic at any time.</translation>
     </message>
     <message>
         <source>还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。</source>
-        <translation>It isn&apos;t clear yet which adapter carries the game&apos;s traffic. With an accelerator or VPN on, the game&apos;s traffic often goes through their adapter; a wrong pick can be switched back to Automatic at any time.</translation>
+        <translation>The app hasn&apos;t determined which adapter carries the game&apos;s traffic yet. If you use a game accelerator or VPN, the traffic often goes through its adapter. If you pick the wrong one, you can switch back to Automatic at any time.</translation>
     </message>
     <message>
         <source>当前后台服务版本无法保存网卡选择，请更新软件后重试。</source>
@@ -967,7 +967,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>等待开始校准 · 进度见「本机校准」</source>
-        <translation>Waiting to start calibration · See “Local calibration”</translation>
+        <translation>Waiting to start calibration · See progress in “Local calibration”</translation>
     </message>
     <message>
         <source>正在检查当前游戏版本能否自动记录…</source>
@@ -975,7 +975,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>尚未识别游戏版本或区服 · 暂时不会自动记录</source>
-        <translation>Game version or server region not recognized yet · no automatic recording for now</translation>
+        <translation>Game version or region not recognized yet · no automatic recording for now</translation>
     </message>
     <message>
         <source>当前游戏版本暂不支持自动记录</source>
@@ -1075,7 +1075,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>等待选择游戏</source>
-        <translation>Waiting for a game to be selected</translation>
+        <translation>Waiting for game selection</translation>
     </message>
     <message>
         <source>无</source>
@@ -1155,7 +1155,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>进度见下方本机校准</source>
-        <translation>See Local calibration below</translation>
+        <translation>See progress in “Local calibration” below</translation>
     </message>
     <message>
         <source>启动游戏后开始校准</source>
@@ -1167,7 +1167,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>尚未识别游戏版本或区服</source>
-        <translation>Game version or server region not recognized yet</translation>
+        <translation>Game version or region not recognized yet</translation>
     </message>
     <message>
         <source>这个区服暂时不会自动记录</source>
@@ -1195,7 +1195,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>检测到 %1 个客户端</source>
-        <translation>%1 clients detected</translation>
+        <translation>Clients detected: %1</translation>
     </message>
     <message>
         <source>PID %1</source>
@@ -1278,7 +1278,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>等待选择游戏</source>
-        <translation>Waiting for a game to be selected</translation>
+        <translation>Waiting for game selection</translation>
     </message>
     <message>
         <source>采证中</source>
@@ -1362,11 +1362,11 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>停止采证后恢复正常检测；这个区服暂不自动记录。</source>
-        <translation>Normal checks resume when you stop capturing; this region isn&apos;t recorded automatically yet.</translation>
+        <translation>Normal checks resume when you stop capturing. Runs in this region aren&apos;t recorded automatically yet.</translation>
     </message>
     <message>
         <source>停止采证后恢复正常检测；当前游戏版本暂不自动记录。</source>
-        <translation>Normal checks resume when you stop capturing; this game version isn&apos;t recorded automatically yet.</translation>
+        <translation>Normal checks resume when you stop capturing. Automatic recording isn&apos;t available for this game version yet.</translation>
     </message>
     <message>
         <source>停止采证后恢复正常检测。</source>
@@ -1374,7 +1374,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。</source>
-        <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter, and mentor runs may not be recorded in the meantime. The app retries automatically, and a short wait is usually enough; if it keeps happening, choose the game&apos;s adapter in the adapter choice below.</translation>
+        <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter, and mentor runs may not be recorded in the meantime. The app retries automatically, and a short wait is usually enough. If the problem persists, select the game&apos;s adapter under “Network adapter” below.</translation>
     </message>
     <message>
         <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。</source>
@@ -1382,7 +1382,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>进本和出本会自动记录。识别到通关后会自动填写结果；如果没有识别到，请在离开副本后打开记录补上结果。</source>
-        <translation>Entering and leaving duties is recorded automatically. When a clear is recognized, the result is filled in automatically; if not, open the record after you leave the duty and fill in the result.</translation>
+        <translation>Duty entries and exits are recorded automatically. When a clear is recognized, the result is filled in automatically. If not, open the record after you leave the duty and fill in the result.</translation>
     </message>
     <message>
         <source>成功读取 %1 条 · 读取失败 %2 次</source>
@@ -1443,7 +1443,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>自动寻找网络路径</source>
-        <translation>Finding a network path</translation>
+        <translation>Finding a network path automatically</translation>
     </message>
     <message>
         <source>正在自动寻找游戏网络路径</source>
@@ -1466,11 +1466,11 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>网络路径：游戏通过本机回环连接转接。</source>
-        <translation>Network path: the game is forwarded through a local loopback connection.</translation>
+        <translation>Network path: game traffic is routed through a local loopback connection.</translation>
     </message>
     <message>
         <source>网络路径：游戏通过本机转接。</source>
-        <translation>Network path: the game is forwarded locally on this PC.</translation>
+        <translation>Network path: game traffic is forwarded locally on this PC.</translation>
     </message>
     <message>
         <source>网络路径：游戏连接经过多个网卡。</source>
@@ -1478,11 +1478,11 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>网络路径：游戏连接在正在读取的网卡上。</source>
-        <translation>Network path: game connections use a network adapter being read.</translation>
+        <translation>Network path: the app is monitoring the adapter carrying game traffic.</translation>
     </message>
     <message>
         <source>网络路径：游戏连接所在的网卡没有在读取。</source>
-        <translation>Network path: game connections use a network adapter that is not being read.</translation>
+        <translation>Network path: the app isn&apos;t monitoring the adapter carrying game traffic.</translation>
     </message>
     <message>
         <source>网络路径：暂未找到游戏连接所在的网卡。</source>
@@ -1765,7 +1765,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>自动寻找网络路径</source>
-        <translation>Finding a network path</translation>
+        <translation>Finding a network path automatically</translation>
     </message>
     <message>
         <source>请稍候，暂时无需操作</source>
@@ -1780,7 +1780,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>已选网卡不可用</source>
-        <translation>Saved adapter unavailable</translation>
+        <translation>Selected adapter unavailable</translation>
     </message>
     <message>
         <source>自动选择</source>
@@ -1836,7 +1836,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>尚未识别游戏版本或区服</source>
-        <translation>Game version or server region not recognized yet</translation>
+        <translation>Game version or region not recognized yet</translation>
     </message>
     <message>
         <source>这个区服暂不支持自动记录</source>
@@ -1860,7 +1860,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>本机校准与当前游戏版本匹配。自动记录状态见上方。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
-        <translation>Local calibration matches this game version. See above for recording status. If a clear is missed, open the record after leaving the duty to add the result.</translation>
+        <translation>Local calibration matches this game version. See the automatic recording status above. If a clear isn&apos;t detected automatically, open the record after leaving the duty to add the result.</translation>
     </message>
     <message>
         <source>其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。</source>
@@ -1967,7 +1967,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <name>CapturePage</name>
     <message>
         <source>判断能否自动记录</source>
-        <translation>Check recording readiness</translation>
+        <translation>Check automatic recording readiness</translation>
     </message>
     <message>
         <source>逐项排查捕获环境</source>
@@ -1979,11 +1979,11 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>导出诊断报告</source>
-        <translation>Export a diagnostic report</translation>
+        <translation>Export diagnostic report</translation>
     </message>
     <message>
         <source>先看自动记录状态和下方提示。遇到异常时，按提示检查游戏、Npcap 或网络连接。</source>
-        <translation>Check the recording status and follow the advice below it to troubleshoot the game, Npcap or network connection.</translation>
+        <translation>Check the automatic recording status and the guidance below it first. If there&apos;s a problem, follow the guidance to check the game, Npcap or your network connection.</translation>
     </message>
     <message>
         <source>从左到右检查游戏进程、Npcap、网卡和版本支持，先处理提示异常的环节。</source>
@@ -1995,15 +1995,15 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>仍然无法记录时，可以导出诊断报告。报告保存在本机，由你决定是否提供给维护者。</source>
-        <translation>If recording still fails, export a diagnostic report. It stays on your device until you choose to share it.</translation>
+        <translation>If recording still fails, you can export a diagnostic report. It&apos;s saved locally, and you decide whether to share it with the maintainer.</translation>
     </message>
     <message>
         <source>捕获诊断</source>
-        <translation>Capture diagnostics</translation>
+        <translation>Diagnostics</translation>
     </message>
     <message>
         <source>被动监听 · 不发包 · 不注入</source>
-        <translation>Passive listening · never sends · never injects</translation>
+        <translation>Passive listening · no packets sent · no injection</translation>
     </message>
 </context>
 <context>
@@ -2018,7 +2018,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>只统计进入解析判定的报文。自动记录状态见上方。</source>
-        <translation>Counts only messages evaluated by the parser. See the automatic recording status above.</translation>
+        <translation>Counts only packets evaluated by the parser. See the automatic recording status above.</translation>
     </message>
     <message>
         <source>采集器未报告数据读取计数（未连接，或对端是更早的版本）。此处不显示任何数字。</source>
@@ -2054,7 +2054,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>另有 %1 条更早的失败未列出，都不会生成记录。</source>
-        <translation>%1 earlier failures not listed; none of them create records.</translation>
+        <translation>Earlier failures not shown: %1. None of these failures generate records.</translation>
     </message>
     <message>
         <source>以上为模拟后端的示例数据，不是真实数据读取失败。</source>
@@ -2085,7 +2085,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。</source>
-        <translation>Detect the region from the game executable first, then from the install path. Select a region if it is still unknown.</translation>
+        <translation>The app checks the game executable first, then the installation path to identify the region. If the region is still unknown, you can select it manually.</translation>
     </message>
 </context>
 <context>
@@ -2096,7 +2096,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>共享校准证据</source>
-        <translation>Calibration evidence</translation>
+        <translation>Share calibration evidence</translation>
     </message>
     <message>
         <source>先预览公开摘要，再由你提交到 GitHub</source>
@@ -2108,7 +2108,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>帮助适配其他区服</source>
-        <translation>Help support other server regions</translation>
+        <translation>Help support other regions</translation>
     </message>
     <message>
         <source>采证中 · %1</source>
@@ -2120,7 +2120,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>采证失败，可回传已有文件</source>
-        <translation>Capture failed; send the files there are</translation>
+        <translation>Capture failed. You can still send the available files.</translation>
     </message>
     <message>
         <source>已结束，文件不完整</source>
@@ -2128,7 +2128,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>按步骤采集报文元数据，未适配的区服仍不正式记录</source>
-        <translation>Collect packet metadata step by step. Unsupported regions still aren&apos;t recorded.</translation>
+        <translation>Collect packet metadata step by step. Runs in unsupported regions still won&apos;t be added to your regular records.</translation>
     </message>
     <message>
         <source>排在下一轮：上一轮回传后，点「开始下一轮」开始</source>
@@ -2148,7 +2148,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>两个角色轮流登录，核实软件能否区分它们；不新增正式记录</source>
-        <translation>Log in with two characters in turn to check that the app can tell them apart. Creates no records.</translation>
+        <translation>Log in with two characters in turn to see whether the app can tell them apart. No new runs will be added to your regular records.</translation>
     </message>
     <message>
         <source>导出诊断报告</source>
@@ -2184,18 +2184,6 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>自动选择（唯一推荐网卡）</source>
         <translation>Auto-select (only recommended adapter)</translation>
-    </message>
-    <message>
-        <source>未命名适配器</source>
-        <translation>Unnamed adapter</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · 推荐</source>
-        <translation>%1 · %2 · recommended</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>已取消等待</source>
@@ -2275,15 +2263,15 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>选择会把不透明 adapter_id 原样发给采集器；等待或取证中不可修改。</source>
-        <translation>The choice is sent to the Collector as an opaque adapter_id; it can&apos;t be changed while waiting or capturing.</translation>
+        <translation>The selected adapter&apos;s opaque adapter_id is sent unchanged to the Collector. You can&apos;t change adapters while waiting or capturing evidence.</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>Server region</translation>
+        <translation>Region</translation>
     </message>
     <message>
         <source>区服与界面语言分别设置。请选择实际区服：繁中服为 TC，国际服为 GLOBAL；监听或采证期间不可修改。</source>
-        <translation>The service region and interface language are separate settings. Select the actual service: TC for Traditional Chinese or GLOBAL for the international service. It cannot be changed while listening or collecting.</translation>
+        <translation>Region and interface language are separate settings. Select the region you play in — TC for the Traditional Chinese version or GLOBAL for the international version. You can&apos;t change this setting while listening or collecting evidence.</translation>
     </message>
     <message>
         <source>已排队</source>
@@ -2311,7 +2299,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>报文 %1</source>
-        <translation>Packets %1</translation>
+        <translation>Packets: %1</translation>
     </message>
     <message>
         <source>已写入标记 %1</source>
@@ -2353,15 +2341,15 @@ SHA256: %3</translation>
     <name>CharacterIdentityPrompt</name>
     <message>
         <source>发现了一个还没有登记的角色</source>
-        <translation>A character that isn&apos;t registered yet</translation>
+        <translation>Unregistered character detected</translation>
     </message>
     <message>
         <source>给「原有记录」起个名字</source>
-        <translation>Name the original records</translation>
+        <translation>Name “Existing records”</translation>
     </message>
     <message>
         <source>软件已经认出这个角色，新记录照常计入「原有记录」，已有记录和成就进度不变。给它起个名字，以后有多个角色时更容易区分。</source>
-        <translation>The app already recognizes this character. New records keep counting toward the original records, and existing records and achievement progress stay as they are. Give it a name so it is easier to tell apart once you have several characters.</translation>
+        <translation>The app already recognizes this character. New runs will still be saved under “Existing records”. Your previous records and achievement progress won&apos;t change. Give the character a name to tell it apart when you have more than one.</translation>
     </message>
     <message>
         <source>给它起名</source>
@@ -2374,23 +2362,23 @@ SHA256: %3</translation>
     <message numerus="yes">
         <source>它已经有 %Ln 条记录，现在不计入任何角色的进度。</source>
         <translation>
-            <numerusform>Its %Ln record counts toward no character yet. </numerusform>
-            <numerusform>Its %Ln records count toward no character yet. </numerusform>
+            <numerusform>%Ln record doesn&apos;t count toward progress yet. </numerusform>
+            <numerusform>%Ln records don&apos;t count toward progress yet. </numerusform>
         </translation>
     </message>
     <message>
         <source>在你说明之前，它的记录不计入任何角色的进度。</source>
-        <translation>Its records count toward no character yet. </translation>
+        <translation>These records don&apos;t count toward progress yet. </translation>
     </message>
     <message>
         <source>说明它是哪个角色后，这些记录会自动归到那个角色名下。</source>
-        <translation>Once you choose, they move to that character automatically.</translation>
+        <translation>Choose a character for automatic assignment.</translation>
     </message>
     <message numerus="yes">
         <source>另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。</source>
         <translation>
-            <numerusform>%Ln more character is waiting and is asked about after this one.</numerusform>
-            <numerusform>%Ln more characters are waiting; the next is asked about after this one.</numerusform>
+            <numerusform>You&apos;ll be asked about %Ln more character after this one.</numerusform>
+            <numerusform>You&apos;ll be asked about %Ln more characters, one at a time.</numerusform>
         </translation>
     </message>
     <message>
@@ -2407,11 +2395,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>它是已有的角色，请选择</source>
-        <translation>It&apos;s an existing character – choose</translation>
+        <translation>It&apos;s an existing character — select one</translation>
     </message>
     <message>
         <source>它是已有的哪个角色</source>
-        <translation>Which existing character it is</translation>
+        <translation>Which existing character is this?</translation>
     </message>
     <message>
         <source>确定是这个角色</source>
@@ -2419,7 +2407,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>不统计这个角色</source>
-        <translation>Don&apos;t track this character</translation>
+        <translation>Exclude this character from stats</translation>
     </message>
     <message>
         <source>如果认错了角色，可在「设置 › 成就」解除绑定。</source>
@@ -2427,11 +2415,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>输入角色名并确认绑定「原有记录」。已有记录和成就进度会保留。</source>
-        <translation>Enter a name and confirm that this character owns the original records. Its records and achievement progress will be kept.</translation>
+        <translation>Enter the character&apos;s name and confirm the link to “Existing records”. Your records and achievement progress will be kept.</translation>
     </message>
     <message>
         <source>登记并绑定原有记录</source>
-        <translation>Register with original records</translation>
+        <translation>Register and link to “Existing records”</translation>
     </message>
 </context>
 <context>
@@ -2481,11 +2469,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>起始次数：这个角色在游戏成就里已经完成的导随次数，之后记录的通关会加在它上面。</source>
-        <translation>Starting count: the mentor roulette completions this character already has in the in-game achievement. Completions recorded from now on are added on top.</translation>
+        <translation>Starting count: the number of Mentor Roulette clears already shown in this character&apos;s in-game achievement progress. New clears recorded by the app are added to this number.</translation>
     </message>
     <message>
         <source>添加后，这个角色之前没有归属的记录会记到它名下。</source>
-        <translation>After you add it, this character&apos;s records that had no owner are filed under it. </translation>
+        <translation>When you add this character, any unassigned records for the character will be assigned automatically. </translation>
     </message>
     <message>
         <source>以后登录这个角色时，软件会自动切换过来。</source>
@@ -2549,32 +2537,32 @@ SHA256: %3</translation>
     <message>
         <source>找不到游戏程序文件，采集已停止。请重新检测游戏。</source>
         <comment>capture.fault.monitor_missing</comment>
-        <translation>Game executable not found. Capture stopped. Detect the game again.</translation>
+        <translation>Game executable not found. Capture stopped. Click “Check game again”.</translation>
     </message>
     <message>
         <source>无法加载游戏程序文件，采集已停止。请检查文件是否可读。</source>
         <comment>capture.fault.monitor_load</comment>
-        <translation>Capture stopped. Check that the game executable is readable.</translation>
+        <translation>Couldn&apos;t load the game executable. Capture stopped. Check that the file is readable.</translation>
     </message>
     <message>
         <source>无法获取网络数据，采集已停止。请重新检测网卡。</source>
         <comment>capture.fault.monitor_network</comment>
-        <translation>Network data unavailable. Capture stopped. Detect adapters again.</translation>
+        <translation>Network data unavailable. Capture stopped. Click “Check adapters again”.</translation>
     </message>
     <message>
         <source>Npcap 无法打开网卡，采集已停止。请重新检测网卡。</source>
         <comment>capture.fault.monitor_open</comment>
-        <translation>Npcap could not open the adapter. Capture stopped. Detect adapters again.</translation>
+        <translation>Npcap could not open the adapter. Capture stopped. Click “Check adapters again”.</translation>
     </message>
     <message>
         <source>Npcap 抓包出错，采集已停止。请检查网卡和驱动。</source>
         <comment>capture.fault.monitor_pcap</comment>
-        <translation>Npcap capture failed. Check the adapter and driver.</translation>
+        <translation>Npcap encountered an error while capturing packets. Capture stopped. Check the adapter and driver.</translation>
     </message>
     <message>
         <source>只能迁移尚未删除的导入记录和手动补录。</source>
         <comment>history.region.ineligible</comment>
-        <translation>Only active imported or manual records can be moved.</translation>
+        <translation>Only imported or manually added records that haven&apos;t been deleted can be moved.</translation>
     </message>
     <message>
         <source>一次只能迁移同一区服的记录。</source>
@@ -2594,17 +2582,17 @@ SHA256: %3</translation>
     <message>
         <source>目标角色的起始次数已变化，请重新预览。</source>
         <comment>history.region.baseline_changed</comment>
-        <translation>The destination starting count changed. Preview the move again.</translation>
+        <translation>The destination character&apos;s starting count has changed. Preview the move again.</translation>
     </message>
     <message>
         <source>已包含的通关数不能超过计入进度的通关数或目标起始次数。</source>
         <comment>history.region.invalid_overlap</comment>
-        <translation>The overlap must be at most the contributing completions and the destination starting count.</translation>
+        <translation>Clears already included can&apos;t exceed either the number of clears that count toward progress or the destination character&apos;s starting count.</translation>
     </message>
     <message>
         <source>这条修订属于批量迁移，不能逐条撤销。需要再次变更区服时，请使用批量迁移。</source>
         <comment>mutation.undo.region_migration</comment>
-        <translation>This revision is part of a batch move. To change the region again, use the batch move action.</translation>
+        <translation>This revision is part of a batch move and can&apos;t be undone individually. To change the region again, use the batch move action.</translation>
     </message>
     <message>
         <source>未知副本</source>
@@ -2649,7 +2637,7 @@ SHA256: %3</translation>
     <message>
         <source>进出副本的时间还在检查中。请再完成一次进本、出本，期间在城市间往返传送两次；若仍无进展，请「导出诊断报告」。</source>
         <comment>calibration.blocker.duty_time_checking</comment>
-        <translation>The duty entry and exit times are still being checked. Enter and leave a duty once more, teleporting between cities and back twice in the meantime; if there&apos;s still no progress, click “Export diagnostic report”.</translation>
+        <translation>The app is still checking when you enter and leave duties. Enter and leave a duty once more. During this check, teleport back and forth between cities twice. If there&apos;s still no progress, click “Export diagnostic report”.</translation>
     </message>
     <message>
         <source>还无法识别当前游戏版本的进出副本。请更新导随记录器，或「导出诊断报告」交给维护者。</source>
@@ -2704,7 +2692,7 @@ SHA256: %3</translation>
     <message>
         <source>还无法区分排队中和匹配成功。请更新导随记录器，或「导出诊断报告」交给维护者。</source>
         <comment>calibration.blocker.queue_vs_match</comment>
-        <translation>Waiting in the queue and a match being found can&apos;t be told apart yet. Update Mentor Recorder, or click “Export diagnostic report” and send it to the maintainer.</translation>
+        <translation>The app can&apos;t yet tell whether you&apos;re still in the queue or a match has been found. Update Mentor Recorder, or click “Export diagnostic report” and send the report to the maintainer.</translation>
     </message>
     <message>
         <source>还需要检查你申请的随机任务。请申请一个不同的随机任务（开始排队后可以取消，取消排队不会产生记录），或等这次匹配成功并进入副本。</source>
@@ -2746,12 +2734,12 @@ SHA256: %3</translation>
         <source>进入副本：{duty}（仅靠排队和进本核对时，记入的是排队时间）</source>
         <comment>calibration.event.duty_enter_named_queue</comment>
         <extracomment>Placeholders: {duty} a duty name, already in the interface language. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>Entered duty: {duty} (while only queueing and duty entry can be checked, the queue time is recorded)</translation>
+        <translation>Entered duty: {duty} (when only queueing and duty entry are used for verification, the app records the time you joined the queue)</translation>
     </message>
     <message>
         <source>进入副本（仅靠排队和进本核对时，记入的是排队时间）</source>
         <comment>calibration.event.duty_enter_queue</comment>
-        <translation>Entered duty (while only queueing and duty entry can be checked, the queue time is recorded)</translation>
+        <translation>Entered duty (when only queueing and duty entry are used for verification, the app records the time you joined the queue)</translation>
     </message>
     <message>
         <source>离开副本</source>
@@ -2823,7 +2811,7 @@ SHA256: %3</translation>
     <message>
         <source>后台还没认出匹配弹窗，这次校准进度已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。</source>
         <comment>calibration.provisional.blocked</comment>
-        <translation>The duty pop hasn&apos;t been recognized in the background yet, so this calibration progress can&apos;t continue. To keep refining it, click “Clear calibration progress” first (the calibration in use keeps recording), keep the app open, then try a different roulette and enter and leave the duty; if you&apos;re in a party, be the one who queues.</translation>
+        <translation>The app still hasn&apos;t detected the duty pop in the background, so this calibration can&apos;t continue. To keep refining it, click “Clear calibration progress”. Recording will continue with your current calibration. Keep the app open, try a different roulette, then enter and leave the duty. If you&apos;re in a party, queue for the party yourself.</translation>
     </message>
     <message>
         <source>导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。</source>
@@ -2833,7 +2821,7 @@ SHA256: %3</translation>
     <message>
         <source>有事件被标为不对，这次校准作废；再打一把随机任务后会重新核对。</source>
         <comment>calibration.rejected</comment>
-        <translation>An event was marked wrong, so this calibration is discarded; it will be reviewed again after your next roulette.</translation>
+        <translation>An event was marked as incorrect, so this calibration has been discarded. You&apos;ll be asked to review the timeline again after your next roulette.</translation>
     </message>
     <message>
         <source>RELABEL 必须带上 roulette_name。</source>
@@ -2920,7 +2908,7 @@ SHA256: %3</translation>
     <message>
         <source>核对幂等结果缺失。</source>
         <comment>candidate.idempotency_missing</comment>
-        <translation>The idempotent result of the review is missing.</translation>
+        <translation>The idempotency record for this review is missing the result.</translation>
     </message>
     <message>
         <source>该候选观测不存在或已超出保留期，请刷新后重试。</source>
@@ -2986,7 +2974,7 @@ SHA256: %3</translation>
         <source>检测到 {count} 个 FFXIV 进程。请在总览或捕获诊断页确认当前记录对象。</source>
         <comment>capture.game.instances</comment>
         <extracomment>Placeholders: {count} a number. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>{count} FFXIV processes detected. Confirm the game to record on Overview or the Capture diagnostics page.</translation>
+        <translation>{count} FFXIV processes detected. Confirm the game to record on Overview or the Diagnostics page.</translation>
     </message>
     <message>
         <source>未能在游戏目录中读取到 {file}，客户端版本未知。</source>
@@ -3007,7 +2995,7 @@ SHA256: %3</translation>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
         <comment>capture.hint.no_ownership</comment>
-        <translation>Network traffic is visible, but the game&apos;s connections have not been identified, so calibration and automatic recording cannot continue. Click “Check adapters again”. If you use a game accelerator or proxy, you can try another connection mode and then restart the game.</translation>
+        <translation>Network traffic is visible, but the game&apos;s connections have not been identified, so calibration and automatic recording are unavailable for now. Click “Check adapters again”. If you use a game accelerator or proxy, you can try another connection mode and then restart the game.</translation>
     </message>
     <message>
         <source>Npcap 安装时启用了 “Restrict Npcap driver&apos;s access to Administrators only”，当前进程没有管理员权限，无法打开网卡。请以管理员身份运行本软件，或重新安装 Npcap 并取消该限制选项。</source>
@@ -3037,17 +3025,17 @@ SHA256: %3</translation>
     <message>
         <source>以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。</source>
         <comment>capture.oodle.elevated_executable_unrecognised</comment>
-        <translation>When run as administrator, this app accepts only the game programs this version knows, and the current game program isn&apos;t one of them, so no game data is being read. Run this app without administrator rights (if Npcap was installed restricted to administrators, reinstall Npcap with that restriction unchecked), or update to a version that knows this game version.</translation>
+        <translation>When run as administrator, this app only accepts game executables listed in this release. Your game executable isn&apos;t listed, so the app hasn&apos;t started reading game data. Run the app without administrator rights, or update it to a release that lists this game version. If Npcap is restricted to administrators, reinstall Npcap with that option unchecked before running the app without administrator rights.</translation>
     </message>
     <message>
         <source>以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
         <comment>capture.oodle.elevated_folder_unsafe</comment>
-        <translation>When run as administrator, this app first copies the game program into a folder of its installation that only administrators can write, and reads that copy. The folder can&apos;t be trusted (an ordinary program may have changed it) or the copy failed, so no game data is being read. Reinstall this app, or run it without administrator rights (if Npcap was installed restricted to administrators, reinstall Npcap with that restriction unchecked).</translation>
+        <translation>When run as administrator, this app first copies the game executable to a folder in the app&apos;s installation directory that only administrators can write to. The app then reads that copy. The folder can&apos;t be trusted (a program running without administrator rights may have changed it), or the copy failed, so the app hasn&apos;t started reading game data. Reinstall this app or run it without administrator rights. If Npcap is restricted to administrators, reinstall Npcap with that option unchecked before running the app without administrator rights.</translation>
     </message>
     <message>
         <source>以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
         <comment>capture.oodle.elevated_library_refused</comment>
-        <translation>When run as administrator, this app doesn&apos;t load a supplied Oodle library, so no game data is being read. Run this app without administrator rights (if Npcap was installed restricted to administrators, reinstall Npcap with that restriction unchecked).</translation>
+        <translation>When run as administrator, this app doesn&apos;t load user-supplied Oodle libraries, so it hasn&apos;t started reading game data. Run the app without administrator rights. If Npcap is restricted to administrators, reinstall Npcap with that option unchecked first.</translation>
     </message>
     <message>
         <source>上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。</source>
@@ -3172,7 +3160,7 @@ SHA256: %3</translation>
     <message>
         <source>请先在总览或捕获诊断页选择要记录的游戏窗口。</source>
         <comment>capture.start.select_game</comment>
-        <translation>Choose the game window to record on Overview or the Capture diagnostics page first.</translation>
+        <translation>Choose the game window to record on Overview or the Diagnostics page first.</translation>
     </message>
     <message>
         <source>无法建立抓包会话日志，未启动抓包。详情见本机诊断日志。</source>
@@ -3187,7 +3175,7 @@ SHA256: %3</translation>
     <message>
         <source>采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。</source>
         <comment>capture.stop.source_busy</comment>
-        <translation>The capture source is still in use. Try stopping it again before starting a new capture.</translation>
+        <translation>The capture source hasn&apos;t been released yet, so capture can&apos;t restart. Wait a moment, then try stopping it again.</translation>
     </message>
     <message>
         <source>协议处理尚未退出，已保留会话资源。请稍后重试停止，或退出采集服务。</source>
@@ -3258,7 +3246,7 @@ SHA256: %3</translation>
     <message>
         <source>标记队列或会话标记总数已满，请等待已接收标记写入。</source>
         <comment>capture.validation.marker_queue_full</comment>
-        <translation>The marker queue or the session&apos;s marker total is full. Wait for the received markers to be written.</translation>
+        <translation>The marker queue is full or the session has reached its marker limit. Wait for the accepted markers to be written.</translation>
     </message>
     <message>
         <source>Npcap 不可用，请安装官方 Npcap 并启用兼容模式后重试。</source>
@@ -3298,7 +3286,7 @@ SHA256: %3</translation>
     <message>
         <source>当前版本已有已验证档案，请先停止正式记录后再使用维护工具采证。</source>
         <comment>capture.validation.switch_refused_verified</comment>
-        <translation>This version already has a verified profile. Stop real recording before collecting evidence with the maintainer tools.</translation>
+        <translation>This version already has a verified profile. Stop normal recording before collecting evidence with the maintainer tools.</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。等待可用 IPv4 网卡；无法自动确定时，请取消并明确选择网卡。</source>
@@ -3323,7 +3311,7 @@ SHA256: %3</translation>
     <message>
         <source>仅验证，不自动记录。无法从安装路径判断区服。请在设置里手动指定区服（国服 / 繁中服 / 国际服）后重试。</source>
         <comment>capture.validation.waiting_region</comment>
-        <translation>Validation only, no automatic recording. The server region can&apos;t be determined from the install path. Set the server region manually in Settings (CN / TC / Global), then try again.</translation>
+        <translation>Validation only, no automatic recording. The region can&apos;t be determined from the install path. Set the region manually in Settings (CN / TC / Global), then try again.</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。游戏已有连接，请退出并重新启动游戏，验证将自动继续。</source>
@@ -3338,7 +3326,7 @@ SHA256: %3</translation>
     <message>
         <source>仅验证，不自动记录。请先停止验证，在总览或捕获诊断页选择游戏窗口后再开始。</source>
         <comment>capture.validation.waiting_selection</comment>
-        <translation>Validation only, no automatic recording. Stop validation, choose the game window on Overview or the Capture diagnostics page, then start again.</translation>
+        <translation>Validation only, no automatic recording. Stop validation, choose the game window on Overview or the Diagnostics page, then start again.</translation>
     </message>
     <message>
         <source>记录器开始监听相应网络路径时，游戏已有连接，这些连接上的数据可能漏记。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
@@ -3358,7 +3346,7 @@ SHA256: %3</translation>
     <message>
         <source>正在进行采集验证，验证期间不会自动记录。如需恢复记录，请在捕获诊断页停止验证。</source>
         <comment>capture.warning.validation_holds</comment>
-        <translation>A validation capture is in progress, and nothing is recorded automatically during validation. To resume recording, stop validation on the Capture diagnostics page.</translation>
+        <translation>A validation capture is in progress, and nothing is recorded automatically during validation. To resume recording, stop validation on the Diagnostics page.</translation>
     </message>
     <message>
         <source>数据库正忙，请稍后重试。</source>
@@ -3383,7 +3371,7 @@ SHA256: %3</translation>
     <message>
         <source>备份失败：目标路径不可写或磁盘空间不足。</source>
         <comment>export.backup_failed</comment>
-        <translation>Backup failed: the target path isn&apos;t writable or the disk is full.</translation>
+        <translation>Backup failed: the target path isn&apos;t writable or there isn&apos;t enough disk space.</translation>
     </message>
     <message>
         <source>备份完整性校验未通过，未清理既有备份。</source>
@@ -3443,7 +3431,7 @@ SHA256: %3</translation>
     <message>
         <source>写入导出文件失败：路径不可写或磁盘空间不足。</source>
         <comment>export.write_failed</comment>
-        <translation>Couldn&apos;t write the export file: the path isn&apos;t writable or the disk is full.</translation>
+        <translation>Couldn&apos;t write the export file: the path isn&apos;t writable or there isn&apos;t enough disk space.</translation>
     </message>
     <message>
         <source>选中的记录已删除，请刷新后重试。</source>
@@ -3459,7 +3447,7 @@ SHA256: %3</translation>
     <message>
         <source>恢复和永久删除只能处理已软删除的记录。</source>
         <comment>history.batch.not_deleted</comment>
-        <translation>Restore and permanent delete only work on soft-deleted records.</translation>
+        <translation>Only soft-deleted records can be restored or permanently deleted.</translation>
     </message>
     <message>
         <source>此请求编号已用于不同的批量操作。</source>
@@ -3495,7 +3483,7 @@ SHA256: %3</translation>
     <message>
         <source>同一个 request_id 被用于内容不同的请求，已拒绝以免产生歧义的结果。</source>
         <comment>idempotency.request_reused</comment>
-        <translation>The same request_id was used for requests with different content, so it was refused to avoid an ambiguous result.</translation>
+        <translation>The same request_id was used for requests with different content. This request was rejected to avoid an ambiguous result.</translation>
     </message>
     <message>
         <source>自动记录组件不兼容，本次监听未开始。请更新或重新安装完整的软件；仍失败时导出诊断报告。</source>
@@ -3510,7 +3498,7 @@ SHA256: %3</translation>
     <message>
         <source>后台的进一步校准已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。</source>
         <comment>calibration.provisional.blocked_more</comment>
-        <translation>Further calibration in the background can&apos;t continue. To keep refining it, click “Clear calibration progress” first (the calibration in use keeps recording), keep the app open, then try different roulettes and enter and leave their duties; if you&apos;re in a party, be the one who queues.</translation>
+        <translation>Background calibration can&apos;t continue. To keep refining it, click “Clear calibration progress”. Recording will continue with your current calibration. Keep the app open, try a different roulette, then enter and leave the duty. If you&apos;re in a party, queue for the party yourself.</translation>
     </message>
     <message>
         <source>无法写出本机校准档案：文件正被其他程序占用，或系统拒绝了写入（例如安全软件正在检查它）。请稍后再点「核对并启用」。</source>
@@ -3535,32 +3523,32 @@ SHA256: %3</translation>
     <message>
         <source>没有权限读取游戏安装路径，区服与客户端版本将保持未知；此时不会进行任何自动记录。</source>
         <comment>capture.game.path_denied</comment>
-        <translation>No permission to read the game&apos;s install path, so the server region and client version stay unknown; nothing is recorded automatically in this state.</translation>
+        <translation>No permission to read the game&apos;s install path, so the region and client version stay unknown; nothing is recorded automatically in this state.</translation>
     </message>
     <message>
         <source>无法确定游戏安装路径，区服与客户端版本将保持未知；此时不会进行任何自动记录。</source>
         <comment>capture.game.path_unknown</comment>
-        <translation>The game&apos;s install path can&apos;t be determined, so the server region and client version stay unknown; nothing is recorded automatically in this state.</translation>
+        <translation>The game&apos;s install path can&apos;t be determined, so the region and client version stay unknown; nothing is recorded automatically in this state.</translation>
     </message>
     <message>
         <source>无法从安装路径判断区服（路径同时含有多个区服的标记）。请到设置里手动指定区服（国服 / 繁中服 / 国际服）；在此之前不会进行任何自动记录。</source>
         <comment>capture.game.region_ambiguous</comment>
-        <translation>The server region can&apos;t be determined from the install path (it contains markers for more than one region). Set the server region manually in Settings (CN / TC / Global); nothing is recorded automatically until then.</translation>
+        <translation>The region can&apos;t be determined from the install path (it contains markers for more than one region). Set the region manually in Settings (CN / TC / Global); nothing is recorded automatically until then.</translation>
     </message>
     <message>
         <source>无法从安装路径判断区服（路径可读，但不含可识别的区服标记）。请到设置里手动指定区服（国服 / 繁中服 / 国际服）；在此之前不会进行任何自动记录。</source>
         <comment>capture.game.region_unmarked</comment>
-        <translation>The server region can&apos;t be determined from the install path (the path is readable but has no recognizable region marker). Set the server region manually in Settings (CN / TC / Global); nothing is recorded automatically until then.</translation>
+        <translation>The region can&apos;t be determined from the install path (the path is readable but has no recognizable region marker). Set the region manually in Settings (CN / TC / Global); nothing is recorded automatically until then.</translation>
     </message>
     <message>
         <source>上次自动记录尚未完全停止，本次监听未开始。请稍后重试；仍失败时重启软件并导出诊断报告。</source>
         <comment>capture.oodle.previous_not_released</comment>
-        <translation>The previous recording session has not fully stopped, so monitoring has not started. Try again shortly. If it still fails, restart the app and export a diagnostic report.</translation>
+        <translation>The previous automatic recording session has not fully stopped, so monitoring has not started. Try again shortly. If it still fails, restart the app and export a diagnostic report.</translation>
     </message>
     <message>
         <source>准备读取游戏数据时出错，本次监听未开始。可能是磁盘空间不足、安全软件拦截了游戏程序文件，或游戏更新后暂不兼容。请稍后重试；仍失败时导出诊断报告。</source>
         <comment>capture.oodle.profile_load_failed</comment>
-        <translation>Something went wrong while preparing to read game data, so monitoring has not started. The disk may be full, security software may have blocked the game program file, or a game update may not be supported yet. Try again shortly. If it still fails, export a diagnostic report.</translation>
+        <translation>Something went wrong while preparing to read game data, so monitoring has not started. There may not be enough disk space, security software may have blocked the game program file, or a game update may not be supported yet. Try again shortly. If it still fails, export a diagnostic report.</translation>
     </message>
     <message>
         <source>仓库中没有任何协议档案。为避免记错，本版本不会解析任何报文，也不会自动写入任何记录，只能手工补录。</source>
@@ -3575,7 +3563,7 @@ SHA256: %3</translation>
     <message>
         <source>数据目录里的 identity-probe.key 不是当前用户可用的密钥，角色识别采证没有开始，也没有生成文件。它不会被自动重建；确认不再需要和以前的采证比对后，删除这个文件再试。</source>
         <comment>capture.validation.failed_identity_key_invalid</comment>
-        <translation>identity-probe.key in the data folder is not a key the current user can use, so character identification capture did not start and no file was created. It is not rebuilt automatically; once you no longer need to compare with earlier captures, delete that file and try again.</translation>
+        <translation>The current user can&apos;t use the identity-probe.key file in the data folder. Character identification capture didn&apos;t start, and no capture file was created. The app won&apos;t recreate the key automatically. Once you&apos;ve confirmed that you no longer need to compare new captures with earlier ones, delete identity-probe.key and try again.</translation>
     </message>
     <message>
         <source>暂时读不到角色识别采证要用的本机密钥，采证没有开始，也没有生成文件。请稍后再试；详情见本机诊断日志。</source>
@@ -3615,7 +3603,7 @@ SHA256: %3</translation>
     <message>
         <source>这个角色的登记情况已经变了，请按总览上最新的提示操作。</source>
         <comment>identity.registration_moved</comment>
-        <translation>This character&apos;s registration has changed. Follow the latest prompt on the overview.</translation>
+        <translation>This character&apos;s registration has changed. Follow the latest prompt on the Overview page.</translation>
     </message>
     <message>
         <source>部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</source>
@@ -3641,67 +3629,67 @@ SHA256: %3</translation>
     <message>
         <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.job_and_pop</comment>
-        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. New records will then include the job; when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. New records will then include your job. When the app detects a duty pop, it records the time the pop appeared. Otherwise, it still records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records.</translation>
     </message>
     <message>
         <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
         <comment>calibration.provisional.job_only</comment>
-        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. Review the timeline below, then click “Review and enable”; new records will then include the job automatically.</translation>
+        <translation>Mentor run recording continues as usual. When only queueing and duty entry are used for verification, the app records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records. Review the timeline below, then click “Review and enable”. New records will then include your job automatically.</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
         <comment>calibration.provisional.job_only_popup</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. Review the timeline below, then click “Review and enable”; new records will then include the job automatically.</translation>
+        <translation>Mentor run recording continues as usual. When the app detects a duty pop, it records the time the pop appeared. Otherwise, it still records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records. Review the timeline below, then click “Review and enable”. New records will then include your job automatically.</translation>
     </message>
     <message>
         <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.pop_only</comment>
-        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. After that, when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. After that, when the app detects a duty pop, it records the time the pop appeared. Otherwise, it still records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records.</translation>
     </message>
     <message>
         <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.recording</comment>
-        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+        <translation>Mentor run recording continues as usual. When only queueing and duty entry are used for verification, the app records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records.</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.recording_popup</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+        <translation>Mentor run recording continues as usual. When the app detects a duty pop, it records the time the pop appeared. Otherwise, it still records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records.</translation>
     </message>
     <message>
         <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
         <comment>calibration.provisional.searching</comment>
-        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. The app is still trying to recognize the duty pop in the background and will ask you to review the timeline once it&apos;s found. You can play as usual, or try different roulettes to help calibration; if you&apos;re in a party, be the one who queues.</translation>
+        <translation>Mentor run recording continues as usual. When only queueing and duty entry are used for verification, the app records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records. The app is still trying to recognize the duty pop in the background and will ask you to review the timeline once it&apos;s found. You can play as usual, or try different roulettes to help with calibration. If you&apos;re in a party, queue for the party yourself.</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
         <comment>calibration.provisional.searching_job</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. The app is still trying to recognize your job in the background and will ask you to review the timeline once it&apos;s found; until then, new records show the job as unknown. You can play as usual.</translation>
+        <translation>Mentor run recording continues as usual. When the app detects a duty pop, it records the time the pop appeared. Otherwise, it still records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records. The app is still trying to recognize your job in the background and will ask you to review the timeline once it&apos;s found. Until then, new records will show your job as unknown. You can play as usual.</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
         <comment>calibration.provisional.searching_more</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. Calibration continues in the background, and the app will ask you to review the timeline if it finds something new. You can play as usual, or try different roulettes to help calibration; if you&apos;re in a party, be the one who queues.</translation>
+        <translation>Mentor run recording continues as usual. When the app detects a duty pop, it records the time the pop appeared. Otherwise, it still records the time you joined the queue. Canceling the queue won&apos;t create a record on its own. If you enter a duty within an hour of canceling (for example, if a party member queues for you), the app may record an extra mentor run. Check History for any extra records. Calibration continues in the background, and the app will ask you to review the timeline if it finds something new. You can play as usual, or try different roulettes to help with calibration. If you&apos;re in a party, queue for the party yourself.</translation>
     </message>
     <message>
         <source>设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_override_mismatch</comment>
-        <translation>The server region set manually in Settings, this client&apos;s install path and its program files don&apos;t agree on the server region, so nothing is recorded automatically for now. When the install path clearly indicates a region, the path takes precedence: if the manually set region is wrong, clear it in Settings; if the install folder&apos;s name made the app pick the wrong region, move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
+        <translation>The region set manually in Settings, this client&apos;s install path and its program files don&apos;t agree on the region, so nothing is recorded automatically for now. When the install path clearly indicates a region, the path takes precedence: if the manually set region is wrong, clear it in Settings; if the install folder&apos;s name made the app pick the wrong region, move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
     </message>
     <message>
         <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_path_executable_mismatch</comment>
-        <translation>This client&apos;s install path and its program files don&apos;t agree on the server region, so nothing is recorded automatically for now. Most likely the install folder&apos;s name made the app pick the wrong region: move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
+        <translation>This client&apos;s install path and its program files don&apos;t agree on the region, so nothing is recorded automatically for now. Most likely the install folder&apos;s name made the app pick the wrong region: move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
     </message>
     <message>
         <source>当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。</source>
         <comment>capture.hint.no_packets</comment>
-        <translation>No game traffic has arrived on the current listening paths. In “Capture diagnostics”, click “Check adapters again” to check the network paths again; if reading still cannot resume, export a diagnostic report.</translation>
+        <translation>No game traffic has been received on the monitored network paths. Click “Check adapters again” in “Diagnostics” to rescan the network paths. If the app still can&apos;t read game data, export a diagnostic report.</translation>
     </message>
     <message>
         <source>以管理员身份运行时，本软件要先读取并核对游戏程序，再把它复制到只有管理员可写的文件夹，但游戏程序或这份副本此刻无法读取（可能正在更新，或正被其他程序占用），因此没有开始读取游戏数据。请稍后重试。</source>
         <comment>capture.oodle.elevated_executable_unreadable</comment>
-        <translation>When run as administrator, this app first reads and checks the game program, then copies it into a folder only administrators can write. The game program or that copy can&apos;t be read right now (it may be updating, or another program is using it), so no game data is being read. Try again shortly.</translation>
+        <translation>When run as administrator, this app first reads and verifies the game executable, then copies it to a folder that only administrators can write to. The executable or its copy can&apos;t be read right now. An update may be in progress, or another program may be using the file. The app hasn&apos;t started reading game data. Try again shortly.</translation>
     </message>
     <message>
         <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</source>
@@ -3711,12 +3699,12 @@ SHA256: %3</translation>
     <message>
         <source>仅验证，不自动记录。所选网卡未连接或没有 IPv4 地址，取证不会开始。请取消后改选正在上网的网卡，或改用「自动选择」。</source>
         <comment>capture.validation.waiting_adapter_chosen</comment>
-        <translation>Verification only; nothing is recorded. The adapter you chose is not connected or has no IPv4 address, so the capture will not start. Cancel, then choose the adapter you are online with, or use “Automatic”.</translation>
+        <translation>Validation only, no automatic recording. The selected network adapter is disconnected or has no IPv4 address, so the capture won&apos;t start. Cancel, then choose the adapter you use to access the internet or select “Automatic”.</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.validation.waiting_region_mismatch</comment>
-        <translation>Validation only, no automatic recording. The server region set manually in Settings, this client&apos;s install path and its program files don&apos;t agree on the server region. When the install path clearly indicates a region, the path takes precedence: if the manually set region is wrong, clear it in Settings; if the install folder&apos;s name made the app pick the wrong region, move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
+        <translation>Validation only, no automatic recording. The region set manually in Settings, this client&apos;s install path and its program files don&apos;t agree on the region. When the install path clearly indicates a region, the path takes precedence: if the manually set region is wrong, clear it in Settings; if the install folder&apos;s name made the app pick the wrong region, move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
     </message>
     <message>
         <source>「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。</source>
@@ -3734,7 +3722,7 @@ SHA256: %3</translation>
         <source>「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。</source>
         <comment>community.submission.macro_too_long</comment>
         <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
-        <translation>“{title}” is longer than 15 lines, which the public library can&apos;t take. Split it into two macros, then submit.</translation>
+        <translation>“{title}” exceeds the public library&apos;s 15-line limit. Split it into two macros, then submit again.</translation>
     </message>
     <message>
         <source>「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。</source>
@@ -3896,7 +3884,7 @@ SHA256: %3</translation>
     <message>
         <source>所选记录不在当前预览中，请重新校验并勾选。</source>
         <comment>import.commit.row_not_in_preview</comment>
-        <translation>The selected record isn&apos;t in the current preview. Validate again and check it.</translation>
+        <translation>The selected record isn&apos;t in the current preview. Click “Validate again”, then select the record again.</translation>
     </message>
     <message>
         <source>所选记录仍有错误，本次未保存任何记录。请修正后重新校验。</source>
@@ -3911,7 +3899,7 @@ SHA256: %3</translation>
     <message>
         <source>所选记录为空、重复或过多，请重新勾选可导入的记录。</source>
         <comment>import.commit.selection_invalid</comment>
-        <translation>The selection is empty, has duplicates or is too large. Check the importable records again.</translation>
+        <translation>The selection is empty, contains duplicates or has too many records. Reselect the records you can import.</translation>
     </message>
     <message>
         <source>软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</source>
@@ -3936,7 +3924,7 @@ SHA256: %3</translation>
     <message>
         <source>JSON 文件需要包含一组记录，请按 JSON 导入模板填写。</source>
         <comment>import.json.not_array</comment>
-        <translation>The JSON file needs to contain a list of records. Fill it in following the JSON import template.</translation>
+        <translation>The top level of the JSON file must be an array of records. Follow the JSON import template.</translation>
     </message>
     <message>
         <source>这条记录的 JSON 格式不正确，请按导入模板填写。</source>
@@ -4006,7 +3994,7 @@ SHA256: %3</translation>
     <message>
         <source>预览内容过多，暂时无法显示。请拆分文件或减少本批记录后重试。</source>
         <comment>import.preview.too_large</comment>
-        <translation>The preview has too much content to show for now. Split the file or reduce this batch, then try again.</translation>
+        <translation>The preview is too large to display. Split the file or reduce the number of records in this batch, then try again.</translation>
     </message>
     <message>
         <source>一次最多预览 5000 条记录，请分批选择。</source>
@@ -4026,7 +4014,7 @@ SHA256: %3</translation>
     <message>
         <source>这条记录没有可读取的内容。请在「列映射」中指定列名，或补充副本、职业、时间、心得或备注中的至少一项。</source>
         <comment>import.row.empty</comment>
-        <translation>This record has no readable content. Name the columns in “Column mapping”, or add at least one of duty, job, time, run notes or remarks.</translation>
+        <translation>This record has no readable content. Specify the column names in “Column mapping”, or fill in at least one field for duty, job, time, notes or remarks.</translation>
     </message>
     <message>
         <source>{field} 不是支持范围内的非负整数。请检查数值；耗时须换算为毫秒，不能直接填写含冒号的时长。</source>
@@ -4077,13 +4065,13 @@ SHA256: %3</translation>
         <source>开始时间 {start_date} 只有日期，与这条记录已有的记录时间 {source_date} 对不上，无法确定是哪一天。已保留原值，请修正其中一项或调整列映射后重新预览。</source>
         <comment>import.row.start_date_source_conflict</comment>
         <extracomment>Placeholders: {start_date} shown as it is; {source_date} shown as it is. Keep every {placeholder} exactly as written. A date-only spreadsheet start cannot be combined with an existing source time on another day, or with one held only in UTC (it may or may not be the same local day, so the sentence does not say the dates differ). A source time with a clock on the same day is accepted. Both arguments are original source values.</extracomment>
-        <translation>The start time {start_date} has only a date and doesn&apos;t match this record&apos;s existing recorded time {source_date}, so the day can&apos;t be determined. The original values are preserved. Correct one of them or adjust the column mapping, then preview again.</translation>
+        <translation>The start time {start_date} contains only a date, which conflicts with the original record time {source_date}. It&apos;s unclear which date is correct. Both values have been kept. Correct one of them or adjust the column mapping, then preview again.</translation>
     </message>
     <message>
         <source>{field} 处于夏令时调整时段，无法确定具体时刻。请填写带时区偏移的完整时间。</source>
         <comment>import.row.time_ambiguous</comment>
         <extracomment>Placeholders: {field} another sentence, already translated. Keep every {placeholder} exactly as written. field is one of the import.time_field.* names.</extracomment>
-        <translation>“{field}” falls in a daylight saving time change, so the exact moment can&apos;t be determined. Enter the full time with a time zone offset.</translation>
+        <translation>“{field}” falls during a daylight saving time transition, so the exact time can&apos;t be determined. Enter the full date and time with a time zone offset.</translation>
     </message>
     <message>
         <source>{field} 缺少完整日期，请在预览中补充年月日与时间。</source>
@@ -4144,7 +4132,7 @@ SHA256: %3</translation>
     <message>
         <source>工作表超过 5000 数据行上限（含格式空行）。</source>
         <comment>import.sheet.too_many_rows</comment>
-        <translation>The sheet exceeds the 5000-data-row limit (including formatted blank rows).</translation>
+        <translation>The sheet exceeds the limit of 5000 data rows, including formatted blank rows.</translation>
     </message>
     <message>
         <source>文本编码无法读取，请将文件另存为 UTF-8 后重试。</source>
@@ -4179,7 +4167,7 @@ SHA256: %3</translation>
     <message>
         <source>还没有可预览的记录，请重新识别截图或读取已编辑的内容。</source>
         <comment>import.source.rows_required</comment>
-        <translation>There are no records to preview yet. Recognize the screenshots again or read the edited content.</translation>
+        <translation>There are no records to preview yet. Run text recognition on the screenshots again or load the edited content.</translation>
     </message>
     <message>
         <source>来源文本超过 20 MiB 上限。</source>
@@ -4261,7 +4249,7 @@ SHA256: %3</translation>
         <source>软件记录创建时间</source>
         <comment>import.time_field.created</comment>
         <extracomment>The name of a time in an imported record; it opens the import.row.time_* sentences.</extracomment>
-        <translation>Record created at</translation>
+        <translation>In-app record creation time</translation>
     </message>
     <message>
         <source>结束时间</source>
@@ -4300,7 +4288,7 @@ SHA256: %3</translation>
     <message>
         <source>原记录没有打本心情，已保留为「未记录心情」。</source>
         <comment>import.warning.mood_missing</comment>
-        <translation>The original record has no mood, so it was kept as “No mood”.</translation>
+        <translation>The original record has no mood, so it was kept as “Mood not recorded”.</translation>
     </message>
     <message>
         <source>原记录未提供结果，已预填为通关，请核对后确认或修改。</source>
@@ -4325,7 +4313,7 @@ SHA256: %3</translation>
     <message>
         <source>实际游戏时间未填写，可以以后再补。确认是自己的指导者任务并核对结果后，通关正常计数；未知耗时不计入平均耗时。</source>
         <comment>import.warning.time_missing</comment>
-        <translation>The actual play time isn&apos;t filled in; you can add it later. Once you confirm it was your own Mentor Roulette run and check the result, the clear counts as usual; unknown durations aren&apos;t included in the average duration.</translation>
+        <translation>The actual play time is missing. You can add it later. Once you confirm this was your own Mentor Roulette run and verify the result, the clear counts as usual. The average duration excludes runs with unknown durations.</translation>
     </message>
     <message>
         <source>XLS 内部数据大小异常或超过 64 MiB，无法读取。请将记录另存为新的工作簿后重试。</source>
@@ -4425,7 +4413,7 @@ SHA256: %3</translation>
     <message>
         <source>不支持包含宏的 XLS，请先另存为无宏工作簿。</source>
         <comment>import.xls.macro</comment>
-        <translation>XLS files with macros aren&apos;t supported. Save it as a macro-free workbook first.</translation>
+        <translation>XLS files with macros aren&apos;t supported. Save the file as a macro-free workbook first.</translation>
     </message>
     <message>
         <source>XLS 没有可见工作表，请取消工作表隐藏后保存并重试。</source>
@@ -4485,7 +4473,7 @@ SHA256: %3</translation>
     <message>
         <source>XLS 自定义格式过多，请减少格式或将记录另存为 CSV 后重试。</source>
         <comment>import.xls.too_many_formats</comment>
-        <translation>The XLS has too many custom formats. Reduce the formats or save the records as CSV, then try again.</translation>
+        <translation>The XLS file has too many custom formats. Reduce the number of formats or save the records as CSV, then try again.</translation>
     </message>
     <message>
         <source>XLS 包含过多工作表。</source>
@@ -4500,7 +4488,7 @@ SHA256: %3</translation>
     <message>
         <source>XLS 单元格格式过多，请减少格式或将记录另存为 CSV 后重试。</source>
         <comment>import.xls.too_many_styles</comment>
-        <translation>The XLS has too many cell formats. Reduce the formats or save the records as CSV, then try again.</translation>
+        <translation>The XLS file has too many cell formats. Reduce the number of formats or save the records as CSV, then try again.</translation>
     </message>
     <message>
         <source>XLS 文件内容损坏或过于复杂，无法读取。请将记录另存为无宏、无密码的工作簿后重试。</source>
@@ -4550,7 +4538,7 @@ SHA256: %3</translation>
     <message>
         <source>不支持包含宏的工作簿，请先另存为无宏 XLSX。</source>
         <comment>import.xlsx.macro_part</comment>
-        <translation>Workbooks with macros aren&apos;t supported. Save it as a macro-free XLSX first.</translation>
+        <translation>Workbooks with macros aren&apos;t supported. Save the workbook as a macro-free XLSX file first.</translation>
     </message>
     <message>
         <source>XLSX 没有可见工作表，请取消工作表隐藏后保存并重试。</source>
@@ -4591,7 +4579,7 @@ SHA256: %3</translation>
     <message>
         <source>XLSX 自定义格式过多，请减少格式或将记录另存为 CSV 后重试。</source>
         <comment>import.xlsx.too_many_formats</comment>
-        <translation>The XLSX has too many custom formats. Reduce the formats or save the records as CSV, then try again.</translation>
+        <translation>The XLSX file has too many custom formats. Reduce the number of formats or save the records as CSV, then try again.</translation>
     </message>
     <message>
         <source>XLSX 内部文件过多，无法读取。请将需要的记录另存为新的工作簿后重试。</source>
@@ -4606,7 +4594,7 @@ SHA256: %3</translation>
     <message>
         <source>XLSX 单元格格式过多，请减少格式或将记录另存为 CSV 后重试。</source>
         <comment>import.xlsx.too_many_styles</comment>
-        <translation>The XLSX has too many cell formats. Reduce the formats or save the records as CSV, then try again.</translation>
+        <translation>The XLSX file has too many cell formats. Reduce the number of formats or save the records as CSV, then try again.</translation>
     </message>
     <message>
         <source>XLSX 文件内容损坏或过于复杂，无法读取。请将需要的记录另存为新的工作簿后重试。</source>
@@ -4844,7 +4832,7 @@ SHA256: %3</translation>
     <message>
         <source>上一次同样的操作还没有完成，请稍后再试。</source>
         <comment>ipc.same_kind_busy</comment>
-        <translation>The same operation started earlier hasn&apos;t finished yet. Try again later.</translation>
+        <translation>The previous request for this operation is still in progress. Try again later.</translation>
     </message>
     <message>
         <source>收到本版本不支持的消息类型，请确认两端版本一致。</source>
@@ -4909,12 +4897,12 @@ SHA256: %3</translation>
     <message>
         <source>第 1 条修订是创建记录本身，无法撤销；如需移除请使用软删除。</source>
         <comment>mutation.undo.creation</comment>
-        <translation>Revision 1 is the creation of the record itself and can&apos;t be undone; to remove the record, use “Delete record”.</translation>
+        <translation>Revision 1 created the record and can&apos;t be undone. Use “Delete record” to remove it. You can restore it later.</translation>
     </message>
     <message>
         <source>此修订修复历史导入来源，不能撤销为错误来源；请直接更正需要调整的记录内容。</source>
         <comment>mutation.undo.import_source_repair</comment>
-        <translation>This revision repairs the source of an earlier import and can&apos;t be undone back to the wrong source; correct the record details that need adjusting directly.</translation>
+        <translation>This revision corrected the source of a previous import. You can&apos;t undo it because that would restore the incorrect source. Edit the record directly to correct any other details.</translation>
     </message>
     <message>
         <source>旧版副本修订缺少区域或来源的历史值，无法安全撤销；请通过更正记录重新选择副本。</source>
@@ -4924,7 +4912,7 @@ SHA256: %3</translation>
     <message>
         <source>这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
         <comment>mutation.undo.system_entry_repair</comment>
-        <translation>This revision is a correction the app made automatically. Undoing it would count a run that never entered the duty as an attempt, so it can&apos;t be undone; if the app judged wrongly, correct the record directly.</translation>
+        <translation>The app made this correction automatically. It can&apos;t be undone because that would count a run as an attempt even though you never entered the duty. If the correction is wrong, edit the record directly.</translation>
     </message>
     <message>
         <source>这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
@@ -4949,13 +4937,13 @@ SHA256: %3</translation>
     <message>
         <source>新记录正记在这个角色名下。请先切换到其他角色，再删除它。</source>
         <comment>profile.delete_current</comment>
-        <translation>New records are being filed under this character. Switch to another character first, then delete it.</translation>
+        <translation>New records are currently assigned to this character. Switch to another character before deleting this one.</translation>
     </message>
     <message>
         <source>这个角色名下还有 {count} 条记录（含回收站）。请先在历史记录里把它们改到其他角色，再删除。</source>
         <comment>profile.delete_has_runs</comment>
         <extracomment>Placeholders: {count} a number. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>This character still has {count} record(s), including deleted ones. Move them to another character in History first, then delete it.</translation>
+        <translation>Records still assigned to this character (including deleted records): {count}. Move them to another character in History before deleting this character.</translation>
     </message>
     <message>
         <source>每个区服至少保留一个角色，不能删除。</source>
@@ -5022,22 +5010,22 @@ SHA256: %3</translation>
     <message>
         <source>还不知道游戏属于哪个区服。</source>
         <comment>profile.unavailable.region_unknown</comment>
-        <translation>It isn&apos;t known yet which server region the game belongs to.</translation>
+        <translation>It isn&apos;t known yet which region the game belongs to.</translation>
     </message>
     <message>
         <source>目前还不支持这个区服的自动记录。</source>
         <comment>profile.unavailable.region_unsupported</comment>
-        <translation>Automatic recording isn&apos;t supported for this server region yet.</translation>
+        <translation>Automatic recording isn&apos;t supported for this region yet.</translation>
     </message>
     <message>
         <source>未记录心情仅适用于导入的心得。</source>
         <comment>reflection.unrecorded_mood_import_only</comment>
-        <translation>“No mood” only applies to imported notes.</translation>
+        <translation>“Mood not recorded” only applies to imported notes.</translation>
     </message>
     <message>
         <source>未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。</source>
         <comment>sharing.check.reset_failed</comment>
-        <translation>Could not back up and reset shared calibration. Check that the game version has not changed and the file is readable and writable, then refresh and try again.</translation>
+        <translation>Couldn&apos;t back up and reset the shared calibration state. Check that the game version hasn&apos;t changed and that the file can be read and written to. Then refresh the status and try again.</translation>
     </message>
     <message>
         <source>暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。</source>
@@ -5118,7 +5106,7 @@ SHA256: %3</translation>
     <message>
         <source>无法识别这份校准码。请完整复制以 MRC1. 开头的校准码。</source>
         <comment>sharing.code.not_a_code</comment>
-        <translation>This calibration code can&apos;t be recognized. Copy the complete calibration code that starts with MRC1.</translation>
+        <translation>This calibration code isn&apos;t recognized. Copy the entire code, including the “MRC1.” prefix.</translation>
     </message>
     <message>
         <source>这个角色已经登记过了，不需要再回答。</source>
@@ -5128,7 +5116,7 @@ SHA256: %3</translation>
     <message>
         <source>这个角色的登记信息已经不在了，下次登录这个角色时会重新询问。</source>
         <comment>identity.not_found</comment>
-        <translation>This character&apos;s registration no longer exists; the app asks again the next time you log in as it.</translation>
+        <translation>This character&apos;s registration is no longer available. The app will ask again the next time you log in with this character.</translation>
     </message>
     <message>
         <source>请粘贴完整的校准码。</source>
@@ -5196,7 +5184,7 @@ SHA256: %3</translation>
     <message>
         <source>这份校准码不能用于当前游戏，不同区服的校准码不能通用。请导入当前区服的校准码，或使用「本机校准」。</source>
         <comment>sharing.import.other_region</comment>
-        <translation>This calibration code can&apos;t be used with your current game; calibrations from different server regions aren&apos;t interchangeable. Import a calibration code for your current server region, or use “Local calibration”.</translation>
+        <translation>This calibration code can&apos;t be used with your current game; calibrations from different regions aren&apos;t interchangeable. Import a calibration code for your current region, or use “Local calibration”.</translation>
     </message>
     <message>
         <source>这份共享校准已被撤回，不能继续用于记录。请向分享者获取新校准码，或使用「本机校准」。</source>
@@ -5306,7 +5294,7 @@ SHA256: %3</translation>
     <message>
         <source>语音服务的额度或频率用完了，请稍后再试。</source>
         <comment>speech.failure.quota</comment>
-        <translation>The voice service quota or rate limit has been used up. Try again later.</translation>
+        <translation>The voice service has reached its quota or rate limit. Try again later.</translation>
     </message>
     <message>
         <source>语音服务响应超时，这一句改用本机语音。</source>
@@ -5326,7 +5314,7 @@ SHA256: %3</translation>
     <message>
         <source>接口地址必须以 https:// 开头（本机地址可用 http://），不能带用户名、密码、问号参数或 # 片段。</source>
         <comment>speech.settings.endpoint_invalid</comment>
-        <translation>The URL must start with https:// (http:// is allowed for local addresses) and can&apos;t include a user name, password, ? query parameters or a # fragment.</translation>
+        <translation>The URL must start with https:// (http:// is allowed only for loopback addresses). It can&apos;t include a username, password, query parameters (?) or a fragment (#).</translation>
     </message>
     <message>
         <source>模型名只能包含字母、数字和 . _ : / -，最多 128 个字符。</source>
@@ -5395,7 +5383,7 @@ SHA256: %3</translation>
         <source>数据库完整性校验失败，本软件无法启动。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.db_integrity_failed</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>The database integrity check failed, so this app can&apos;t start. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>The database integrity check failed, so this app can&apos;t start. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>数据库文件正被其他程序占用，本软件无法启动。请关闭占用它的程序后重试。数据库文件：{path}</source>
@@ -5407,37 +5395,37 @@ SHA256: %3</translation>
         <source>无法打开数据库，本软件无法启动。无法以读写方式打开该文件，可能是没有权限或路径不可用。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.db_open_access</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>Can&apos;t open the database, so this app can&apos;t start. The file can&apos;t be opened for reading and writing; you may not have permission, or the path may be unavailable. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>Can&apos;t open the database, so this app can&apos;t start. The file can&apos;t be opened for reading and writing. You may not have permission, or the path may be unavailable. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>无法打开数据库，本软件无法启动。该文件已损坏，或不是本软件的数据库。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.db_open_damaged</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>Can&apos;t open the database, so this app can&apos;t start. The file is damaged or isn&apos;t this app&apos;s database. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>Can&apos;t open the database, so this app can&apos;t start. The file is damaged or isn&apos;t this app&apos;s database. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>无法打开数据库，本软件无法启动。磁盘空间不足。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.db_open_disk_full</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>Can&apos;t open the database, so this app can&apos;t start. The disk is full. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>Can&apos;t open the database, so this app can&apos;t start. There isn&apos;t enough disk space. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>无法打开数据库，本软件无法启动。读写该文件时出错。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.db_open_io</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>Can&apos;t open the database, so this app can&apos;t start. An error occurred while reading or writing the file. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>Can&apos;t open the database, so this app can&apos;t start. An error occurred while reading or writing the file. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</source>
         <comment>startup.elevated_data_dir_elsewhere</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.</extracomment>
-        <translation>When run as administrator, the capture service only uses the data folder in its default location, and the location given this time isn&apos;t it, so this app can&apos;t start. Run this app without administrator rights; to run it as administrator, undo the change to the data folder&apos;s location (for example the MR_DATA_DIR environment variable). Location: {path}</translation>
+        <translation>The app can&apos;t start because the selected data folder differs from the default. When running as administrator, the capture service can only use the default folder. Run the app without administrator rights, or undo any changes to the data folder location (such as setting the MR_DATA_DIR environment variable) before running as administrator. Location: {path}</translation>
     </message>
     <message>
         <source>以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</source>
         <comment>startup.elevated_data_dir_unsafe</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the folder or file that was refused. junction is a Windows term; keep it as it is.</extracomment>
-        <translation>When run as administrator, the data folder and the files in it must be ordinary folders and files, but this is a link (such as a junction or symbolic link), a hard link with more than one name, or belongs to another account, so this app can&apos;t start. Run this app without administrator rights, or remove the link and try again. Location: {path}</translation>
+        <translation>When the app runs as administrator, the data folder and its contents must be regular folders and files. The app can&apos;t start because the path below is a link (such as a junction or symbolic link), is a hard link with multiple names, or belongs to another account. Run the app without administrator rights, or remove the link and try again. Location: {path}</translation>
     </message>
     <message>
         <source>无法建立 Collector 单实例锁，详情见本机日志。</source>
@@ -5448,25 +5436,25 @@ SHA256: %3</translation>
         <source>数据库迁移失败，已整体回滚，本软件无法启动。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.migration_failed</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>The database migration failed and was fully rolled back, so this app can&apos;t start. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>The database migration failed and was fully rolled back, so this app can&apos;t start. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>数据库迁移失败，已整体回滚，本软件无法启动。请先把数据库文件复制一份保存到别处，再排查问题。</source>
         <comment>startup.migration_failed_no_path</comment>
         <extracomment>The same refusal for a database with no file behind it.</extracomment>
-        <translation>The database migration failed and was fully rolled back, so this app can&apos;t start. Copy the database file somewhere else to keep it, then look into the problem.</translation>
+        <translation>The database migration failed and was fully rolled back, so this app can&apos;t start. Save a backup copy of the database file in a different location before investigating the problem.</translation>
     </message>
     <message>
         <source>历史迁移脚本的校验和与记录不符，数据库可能已被篡改，本软件无法启动。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}</source>
         <comment>startup.migration_tampered</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>The checksum of a past migration script doesn&apos;t match the record, so the database may have been tampered with, and this app can&apos;t start. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
+        <translation>The checksum of a past migration script doesn&apos;t match the record, so the database may have been tampered with, and this app can&apos;t start. Save a backup copy of the database file in a different location before investigating the problem. Database file: {path}</translation>
     </message>
     <message>
         <source>历史迁移脚本的校验和与记录不符，数据库可能已被篡改，本软件无法启动。请先把数据库文件复制一份保存到别处，再排查问题。</source>
         <comment>startup.migration_tampered_no_path</comment>
         <extracomment>The same refusal for a database with no file behind it.</extracomment>
-        <translation>The checksum of a past migration script doesn&apos;t match the record, so the database may have been tampered with, and this app can&apos;t start. Copy the database file somewhere else to keep it, then look into the problem.</translation>
+        <translation>The checksum of a past migration script doesn&apos;t match the record, so the database may have been tampered with, and this app can&apos;t start. Save a backup copy of the database file in a different location before investigating the problem.</translation>
     </message>
     <message>
         <source>无法读取当前用户 SID，命名管道 ACL 无法设置。</source>
@@ -5487,31 +5475,31 @@ SHA256: %3</translation>
         <source>升级数据库前要先在数据库旁的 backups 文件夹里保存一份完整副本，这份副本没有保存成功（可能是磁盘空间不足、该文件夹不可写，或副本未通过完整性校验）。数据库没有升级，本软件无法启动。请先把数据库文件复制一份保存到别处，再检查磁盘空间。数据库文件：{path}</source>
         <comment>startup.pre_upgrade_copy_failed</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. backups is the folder&apos;s name on disk; keep it as it is.</extracomment>
-        <translation>Before the database is upgraded, a complete copy has to be saved in the backups folder next to it, and that copy couldn&apos;t be saved (the disk may be full, the folder may not be writable, or the copy failed its integrity check). The database wasn&apos;t upgraded, so this app can&apos;t start. Copy the database file somewhere else to keep it, then check the disk space. Database file: {path}</translation>
+        <translation>The app couldn&apos;t save the required full copy of the database in the backups folder next to the database file. There may not be enough disk space, the folder may not be writable, or the copy may have failed its integrity check. The database wasn&apos;t upgraded, so this app can&apos;t start. Save a backup copy of the database file in a different location before checking the available disk space. Database file: {path}</translation>
     </message>
     <message>
         <source>数据库的结构版本高于本程序支持的版本，本软件无法启动。请先把数据库文件复制一份保存到别处，再升级本软件。数据库文件：{path}</source>
         <comment>startup.schema_too_new</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>The database&apos;s schema version is newer than this app supports, so this app can&apos;t start. Copy the database file somewhere else to keep it, then upgrade this app. Database file: {path}</translation>
+        <translation>The database&apos;s schema version is newer than this app supports, so this app can&apos;t start. Save a backup copy of the database file in a different location before upgrading the app. Database file: {path}</translation>
     </message>
     <message>
         <source>数据库的结构版本高于本程序支持的版本，本软件无法启动。请先把数据库文件复制一份保存到别处，再升级本软件。</source>
         <comment>startup.schema_too_new_no_path</comment>
         <extracomment>The same refusal for a database with no file behind it.</extracomment>
-        <translation>The database&apos;s schema version is newer than this app supports, so this app can&apos;t start. Copy the database file somewhere else to keep it, then upgrade this app.</translation>
+        <translation>The database&apos;s schema version is newer than this app supports, so this app can&apos;t start. Save a backup copy of the database file in a different location before upgrading the app.</translation>
     </message>
     <message>
         <source>有 {count} 条诊断日志未能写入，本机日志可能不完整。</source>
         <comment>status.log_writes_lost</comment>
         <extracomment>Placeholders: {count} a number. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>{count} diagnostic log entries couldn&apos;t be written, so the local log may be incomplete.</translation>
+        <translation>Diagnostic log entries that couldn&apos;t be written: {count}. The local log may be incomplete.</translation>
     </message>
     <message>
         <source>启动时恢复了 {count} 条未完结记录，请在「待复核」中确认。</source>
         <comment>status.recovered_runs</comment>
         <extracomment>Placeholders: {count} a number. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>{count} unfinished records were recovered at startup. Confirm them under “Needs review”.</translation>
+        <translation>Unfinished records recovered at startup: {count}. Confirm them under “Needs review”.</translation>
     </message>
     <message>
         <source>下载的安装程序与官方发布的校验值不一致，已将其删除；请重试，或点击「在浏览器中下载」。</source>
@@ -5551,7 +5539,7 @@ SHA256: %3</translation>
     <message>
         <source>目前没有比正在使用的版本更新的正式版可供下载；如需确认，请先点击「检查更新」。</source>
         <comment>update.download.no_update</comment>
-        <translation>There&apos;s no stable release newer than the version you&apos;re using to download right now. To make sure, click “Check for updates” first.</translation>
+        <translation>No stable release newer than your current version is available for download. To confirm, click “Check for updates” first.</translation>
     </message>
     <message>
         <source>发布页面上暂时找不到该版本的安装程序，可能仍在上传；请稍后重试，或点击「在浏览器中下载」。</source>
@@ -5601,12 +5589,12 @@ SHA256: %3</translation>
     <message>
         <source>time_zone 不是这台电脑认识的时区标识。</source>
         <comment>ipc.request.time_zone_unknown</comment>
-        <translation>time_zone is not a time zone id this computer knows.</translation>
+        <translation>This PC doesn&apos;t recognize the time zone ID in time_zone.</translation>
     </message>
     <message>
         <source>该轮候选采证已无法确认。请返回页面检查采证状态。</source>
         <comment>candidate.round_unavailable</comment>
-        <translation>This candidate round could not be verified. Return to the page and check its status.</translation>
+        <translation>This round of evidence collection for the candidate profile can no longer be confirmed. Return to the evidence page and check the collection status.</translation>
     </message>
     <message>
         <source>当前候选档案与开始时选择的档案不一致，请刷新采证页面。</source>
@@ -5616,12 +5604,12 @@ SHA256: %3</translation>
     <message>
         <source>请先结束正在进行的候选采证。</source>
         <comment>candidate.round_finish_first</comment>
-        <translation>Finish the active candidate round first.</translation>
+        <translation>Finish the current round of evidence collection for the candidate profile first.</translation>
     </message>
     <message>
         <source>请先读取历史勾选快照的第一页。</source>
         <comment>history.selection.first_page_required</comment>
-        <translation>Read the first page of the history selection first.</translation>
+        <translation>Load the first page of the history selection snapshot before continuing.</translation>
     </message>
     <message>
         <source>历史勾选标识须为 64 位小写十六进制字符。</source>
@@ -5636,7 +5624,7 @@ SHA256: %3</translation>
     <message>
         <source>历史勾选已失效或尚未传送完成，请重试。</source>
         <comment>history.selection.unavailable</comment>
-        <translation>The history selection expired or has not finished transferring. Try again.</translation>
+        <translation>The history selection is no longer valid or hasn&apos;t finished transferring. Try again.</translation>
     </message>
     <message>
         <source>历史勾选分块的顺序或内容不一致，请重试。</source>
@@ -5651,7 +5639,7 @@ SHA256: %3</translation>
     <message>
         <source>只能更正已结束且未删除的自动记录的区服。</source>
         <comment>mutation.automatic_region.needs_finished</comment>
-        <translation>You can correct the region of a finished, undeleted automatic record.</translation>
+        <translation>You can correct the region only for automatic records that have ended and haven&apos;t been deleted.</translation>
     </message>
     <message>
         <source>请先保存区服与角色，再按目标区服更正副本。</source>
@@ -5661,14 +5649,14 @@ SHA256: %3</translation>
     <message>
         <source>区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。</source>
         <comment>mutation.undo.automatic_region</comment>
-        <translation>To change the region again, use Manual Correction.</translation>
+        <translation>A region correction can&apos;t be undone directly. To change the region again, use “Correct manually”.</translation>
     </message>
 </context>
 <context>
     <name>CompletionPieChart</name>
     <message>
         <source>所选通关 %1 次</source>
-        <translation>%1 selected clears</translation>
+        <translation>Clears in selection: %1</translation>
     </message>
     <message>
         <source>未选择分类</source>
@@ -5680,7 +5668,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>全部通关 %1 次</source>
-        <translation>%1 clears in total</translation>
+        <translation>Total clears: %1</translation>
     </message>
     <message>
         <source>暂无通关</source>
@@ -5692,7 +5680,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>所选通关</source>
-        <translation>Selected clears</translation>
+        <translation>Clears in selection</translation>
     </message>
     <message>
         <source>通关次数</source>
@@ -5714,11 +5702,11 @@ SHA256: %3</translation>
     <name>DashboardPage</name>
     <message>
         <source>检查自动记录状态</source>
-        <translation>Check recording status</translation>
+        <translation>Check automatic recording status</translation>
     </message>
     <message>
         <source>选择统计区服</source>
-        <translation>Choose a region</translation>
+        <translation>Choose a region for stats</translation>
     </message>
     <message>
         <source>补录遗漏的场次</source>
@@ -5730,23 +5718,23 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>查看整体表现</source>
-        <translation>Review your results</translation>
+        <translation>Review overall performance</translation>
     </message>
     <message>
         <source>出发前先看左下角。确认游戏运行、Npcap 就绪，再看捕获状态。无法自动记录时，打开「捕获诊断」查看原因。</source>
-        <translation>Before you queue, check the game, Npcap and capture status here. If automatic recording is unavailable, open Diagnostics.</translation>
+        <translation>Before you queue, look in the lower left. Make sure the game is running and Npcap is ready, then check the capture status. If automatic recording isn&apos;t working, open “Diagnostics” to find out why.</translation>
     </message>
     <message>
         <source>先选区服。选「全部区服」可以合并查看统计，各区服的成就进度仍分开显示。</source>
-        <translation>Choose a region or combine all regions for statistics. Achievement progress stays separate for each region.</translation>
+        <translation>Choose a region first. Select “All regions” to view combined stats. Achievement progress is still shown separately for each region.</translation>
     </message>
     <message>
         <source>漏记了一场？用「新增记录」补上副本、职业、结果和时间。保存前先到历史记录确认，避免重复。</source>
-        <translation>Missing a run? Check History for duplicates, then add the duty, job, result and time here.</translation>
+        <translation>Missing a run? Use “Add record” to enter the duty, job, result and time. Before saving, check History to avoid duplicates.</translation>
     </message>
     <message>
         <source>成就进度包含起始次数和之后计入的通关次数。修改起始次数时，别把已记录的通关再算一次。</source>
-        <translation>Progress includes your starting count and eligible clears. When editing the starting count, leave out clears already recorded.</translation>
+        <translation>Achievement progress includes your starting count and eligible clears recorded since then. When changing your starting count, don&apos;t count recorded clears twice.</translation>
     </message>
     <message>
         <source>对照尝试次数、完成次数和通关率看整体表现。想查某一场的结果，打开「历史记录」。</source>
@@ -5789,7 +5777,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>查看捕获诊断</source>
-        <translation>View capture diagnostics</translation>
+        <translation>View Diagnostics</translation>
     </message>
     <message>
         <source>查看验证状态</source>
@@ -5857,7 +5845,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1有 %2 条提醒与宏</source>
-        <translation>%2 reminders &amp; macros for %1</translation>
+        <translation>Reminders &amp; macros for %1: %2</translation>
     </message>
     <message>
         <source>副本提醒与导随宏</source>
@@ -5921,15 +5909,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>后台服务版本较旧，完成趋势按世界标准时间（UTC）分日，日期可能差一天。</source>
-        <translation>The background service is an older version, so clears over time are split into days by Coordinated Universal Time (UTC); dates may be off by one day.</translation>
+        <translation>The background service is out of date. “Clears over time” groups clears by day in Coordinated Universal Time (UTC), so dates may be off by one day.</translation>
     </message>
     <message>
         <source>后台服务没有采用所选的显示时区，完成趋势的日期可能差一天。</source>
-        <translation>The background service didn&apos;t adopt the selected display time zone, so dates in clears over time may be off by one day.</translation>
+        <translation>The background service didn&apos;t use the selected display time zone. Dates in “Clears over time” may be off by one day.</translation>
     </message>
     <message>
         <source>结果分布 · %1 条</source>
-        <translation>Results · %1 records</translation>
+        <translation>Results · Total records: %1</translation>
     </message>
     <message>
         <source>导随笔记</source>
@@ -5937,7 +5925,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1 条笔记 · %2 次通关未写笔记</source>
-        <translation>%1 notes · %2 clears without one</translation>
+        <translation>Notes: %1 · Clears without notes: %2</translation>
     </message>
     <message>
         <source>全部心得</source>
@@ -6059,7 +6047,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
-        <translation>If you allow online updates in Duty stats → Mentor pool, the background service updates the list automatically or on request from GitHub or GitCode. The provider can see your IP address and the region you check. Your game version, characters and records stay on this device. The local list remains available offline.</translation>
+        <translation>If you enable online updates under “Duty stats” → “Mentor pool”, the background service updates the list from GitHub or GitCode automatically or at your request. The provider can see your IP address and the region you check. These requests don&apos;t send your game version, character information or Mentor Roulette records. You can still view the local list after turning online updates off.</translation>
     </message>
     <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
@@ -6079,7 +6067,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>只被动监听网卡流量</source>
-        <translation>Only listens passively to network traffic</translation>
+        <translation>Passive monitoring of network adapter traffic only</translation>
     </message>
     <message>
         <source>通过 Npcap 读取本机网卡上的 FF14 流量。监听时不会向游戏服务器发送数据，也不会修改游戏流量。</source>
@@ -6119,7 +6107,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>在「提醒与宏」中打开「允许共享库联网」后，只在你打开「共享库」或点刷新时，后台服务从本项目在 GitHub 的公开仓库读取大家投稿的内容（GitHub 3 秒内没有回应或读取失败时，也会向它在 GitCode 上的同名镜像读取，用先读到的可用内容）。这类请求不发送你本地的内容、角色或筛选条件，GitHub 与 GitCode 能看到你的 IP 地址。关掉同一个开关即停止这类请求。</source>
-        <translation>After you turn on “Let the public library go online” in “Reminders &amp; macros”, the background service reads what others have submitted from this project&apos;s public repository on GitHub, and only when you open “Public library” or click Refresh (if GitHub doesn&apos;t respond within 3 seconds or reading fails, it also asks the repository&apos;s mirror of the same name on GitCode and uses whichever usable content arrives first). These requests send none of your local content, characters or filters; GitHub and GitCode can see your IP address. Turning the same switch off stops these requests.</translation>
+        <translation>If you enable “Let the public library go online” in “Reminders &amp; macros”, the background service fetches contributions from this project&apos;s public GitHub repository only when you open “Public library” or click Refresh. If GitHub doesn&apos;t respond within 3 seconds or the request fails, the service also checks the mirror of the same name on GitCode and uses the first valid response. These requests don&apos;t send your local content, characters or filters. GitHub and GitCode can see your IP address. Turn the same switch off to stop these requests.</translation>
     </message>
     <message>
         <source>在「投稿进度」里点「查看状态」时，后台服务会向 GitHub 查询你填写的 Issue 编号；这一查询不受上面的开关控制。</source>
@@ -6127,7 +6115,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>目前发布的版本只通过浏览器投稿：软件复制投稿正文并在浏览器打开 GitHub 表单，你提交的正文以你自己的 GitHub 账号公开发布。软件不登录 GitHub，也不保存任何 GitHub 凭据。配置了软件内投稿的版本会在你选择直接提交时请你登录，授权令牌由 Windows 加密保存在本机，点「退出 GitHub」即可删除。</source>
-        <translation>Released versions currently submit only through the browser: the app copies the submission and opens the GitHub form in your browser, and the text you submit is published under your own GitHub account. The app doesn&apos;t sign in to GitHub and stores no GitHub credentials. Versions set up for in-app submission ask you to sign in when you choose to submit directly; the access token is encrypted by Windows and stored on this PC, and clicking “Sign out of GitHub” deletes it.</translation>
+        <translation>Current releases only support submissions through a browser. The app copies your submission text and opens a GitHub form in your browser. The text you submit is made public under your own GitHub account. The app doesn&apos;t sign in to GitHub or store any GitHub credentials. Versions configured for in-app submissions ask you to sign in when you choose to submit directly. Windows encrypts the access token and stores it on this PC. Click “Sign out of GitHub” to delete it.</translation>
     </message>
     <message>
         <source>会区分登录的角色（国服、国际服，默认开启，可关）</source>
@@ -6135,7 +6123,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>为了把记录归到对应的角色，软件会从登录时的流量里读出区分角色的标识，立刻换算成无法还原的标记，只把这个标记保存在本机。不读取角色名，标记不会离开这台电脑。不想要可以在「设置 → 通用」关掉。</source>
-        <translation>To file records under the right character, the app reads the identifier that tells characters apart from the login traffic, turns it at once into a marker that cannot be turned back, and keeps only that marker on this PC. It does not read the character name, and the marker never leaves this PC. You can turn this off in Settings → General.</translation>
+        <translation>To assign records to the right character, the app reads a character identifier from the login traffic and immediately converts it into a marker from which the identifier can&apos;t be recovered. Only the marker is saved on this PC. The app doesn&apos;t read character names, and the marker never leaves this PC. You can turn this off in Settings → General.</translation>
     </message>
     <message>
         <source>记录保存在本机数据库，界面与后台服务只在本机通信。没有遥测或云同步，下列联网请求不会上传数据库。</source>
@@ -6147,7 +6135,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>界面本身不直接联网。后台服务只为下面五类用途发送请求，没有遥测。</source>
-        <translation>The interface itself never goes online. The background service sends requests only for the five purposes below, with no telemetry.</translation>
+        <translation>The interface itself doesn&apos;t connect directly to the internet. The background service sends requests only for the five purposes below. There&apos;s no telemetry.</translation>
     </message>
     <message>
         <source>联网一：游戏更新后获取共享校准（默认开启，可关）</source>
@@ -6171,7 +6159,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>默认在启动软件时及持续运行期间定期检查更新，先从本项目在 GitHub 的公开发布页读取版本信息（GitHub 读取失败时，改从它在 GitCode 上的同名镜像读取），有新版本时在总览提示。也可点「检查更新」主动检查。点「下载安装包」只下载安装包（同样先从 GitHub 下载，失败时改从 GitCode 镜像下载），并核对发布时公布的校验值；通过后还需点「立即安装」启动安装程序，本软件随后关闭，由安装程序完成更新。请求不含账号、安装编号或设备身份信息，GitHub、GitCode 及其下载服务能看到你的 IP 地址。软件不会自行下载或安装。可在「设置 → 通用 → 更新」关闭「检查新版本并提示」，关闭后「检查更新」也不可用，正在进行的下载会取消，已准备好的安装包会删除。</source>
-        <translation>By default, the app checks for updates at startup and periodically while running. It first reads version information from this project’s public release page on GitHub (if reading from GitHub fails, it falls back to the project’s mirror of the same name on GitCode) and shows new versions on Overview. You can also click “Check for updates”. “Download installer” only downloads the installer (again from GitHub first, falling back to the GitCode mirror if that fails) and verifies the published checksum. Once ready, click “Install now” to launch it; this app then closes and the installer completes the update. Requests contain no account, installation ID or device identity. GitHub, GitCode and their download services can see your IP address. The app does not download or install updates on its own. Turn off “Check for new versions and notify me” in Settings → General → Updates to disable checks, cancel any download and remove the prepared installer.</translation>
+        <translation>By default, the app checks for updates at startup and periodically while running. It first reads version information from this project’s public release page on GitHub (if reading from GitHub fails, it falls back to the project’s mirror of the same name on GitCode) and shows new versions on Overview. You can also click “Check for updates”. “Download installer” only downloads the installer (again from GitHub first, falling back to the GitCode mirror if that fails) and verifies the published checksum. Once ready, click “Install now” to launch it; this app then closes and the installer completes the update. Requests contain no account, installation ID or device identity. GitHub, GitCode and their download services can see your IP address. The app does not download or install updates on its own. Turn off “Check for new versions and notify me” in Settings → General → Updates to disable both automatic checks and the “Check for updates” button. This also cancels any download in progress and removes any installer already prepared.</translation>
     </message>
     <message>
         <source>联网四：提醒与宏的共享库和投稿（默认关闭）</source>
@@ -6195,11 +6183,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>不用关闭游戏。「捕获诊断」页也会提示你重新登录。</source>
-        <translation>No need to close the game. The “Capture diagnostics” page will also remind you to log in again.</translation>
+        <translation>No need to close the game. The “Diagnostics” page will also remind you to log in again.</translation>
     </message>
     <message>
         <source>3. 正常排指导者任务，未能自动判定的结果到“待处理”里填写</source>
-        <translation>3. Queue for Mentor Roulette as usual, and fill in any result that couldn&apos;t be determined under “To do”</translation>
+        <translation>3. Queue for Mentor Roulette as usual. Under “To do”, enter any results the app couldn’t determine automatically.</translation>
     </message>
     <message>
         <source>匹配、进入副本和离开副本会自动记录。收到通关结算时自动记为通关；未收到结算就离开副本时，记录标为「待复核」。打开记录，点「手动修正」填写通关或离开。</source>
@@ -6230,7 +6218,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>自定义通关占比图</source>
-        <translation>Customize clear charts</translation>
+        <translation>Customize clear breakdown charts</translation>
     </message>
     <message>
         <source>选好统计区服，先看页首的副本数、尝试次数和通关次数。</source>
@@ -6250,11 +6238,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>设置两张占比图的显示和分类</source>
-        <translation>Choose which charts and categories to show</translation>
+        <translation>Choose which of the two charts and which categories to show</translation>
     </message>
     <message>
         <source>仅调整本页图表，选择会自动保存。</source>
-        <translation>Changes apply to this page and are saved automatically.</translation>
+        <translation>Changes apply only to the charts on this page and are saved automatically.</translation>
     </message>
     <message>
         <source>恢复默认</source>
@@ -6274,7 +6262,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1 个副本 · %2 次尝试 · %3 次通关</source>
-        <translation>%1 duties · %2 attempts · %3 clears</translation>
+        <translation>Duties: %1 · Attempts: %2 · Clears: %3</translation>
     </message>
     <message>
         <source>前 10</source>
@@ -6346,7 +6334,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>中途加入</source>
-        <translation>Joined late</translation>
+        <translation>Mid-run join</translation>
     </message>
     <message>
         <source>未识别</source>
@@ -6389,7 +6377,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>Server region</translation>
+        <translation>Region</translation>
     </message>
     <message>
         <source>语言</source>
@@ -6413,7 +6401,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>许可</source>
-        <translation>Licence</translation>
+        <translation>License</translation>
     </message>
     <message>
         <source>已移除</source>
@@ -6533,7 +6521,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>复制队聊／团聊消息</source>
-        <translation>Copy for chat</translation>
+        <translation>Copy /p or /a</translation>
     </message>
     <message>
         <source>编辑</source>
@@ -6553,7 +6541,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>确定删除</source>
-        <translation>Delete</translation>
+        <translation>Confirm deletion</translation>
     </message>
     <message>
         <source>取消</source>
@@ -6593,7 +6581,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已点赞 %1</source>
-        <translation>Liked %1</translation>
+        <translation>Liked (%1)</translation>
     </message>
     <message>
         <source>点击取消点赞</source>
@@ -6672,7 +6660,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>未标阶段</source>
-        <translation>No stage</translation>
+        <translation>Phase unspecified</translation>
     </message>
     <message>
         <source>开场</source>
@@ -6782,7 +6770,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已导入 %1 项到本地，可以在「本地」里编辑。</source>
-        <translation>Imported %1 items. You can edit them under Local.</translation>
+        <translation>Items imported: %1. You can edit them under Local.</translation>
     </message>
     <message>
         <source>正在查询…</source>
@@ -6790,7 +6778,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>共享库联网已关闭，仍可使用本地内容与缓存。</source>
-        <translation>The public library is offline. Local and cached content remains available.</translation>
+        <translation>Online access for the public library is off. Local and cached content is still available.</translation>
     </message>
     <message>
         <source>手动刷新时连接共享库。</source>
@@ -6846,7 +6834,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>本地有同一条目或更新的修改，请重新加载。</source>
-        <translation>A matching or newer local item exists. Reload the library.</translation>
+        <translation>The same entry or a more recent edit already exists locally. Reload the library.</translation>
     </message>
     <message>
         <source>本地库已达到 400 条。</source>
@@ -6874,7 +6862,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>聊天复制只支持带正文的单行 /p 或 /a 指令。</source>
-        <translation>Chat copy requires one /p or /a command with a message.</translation>
+        <translation>Copying to chat requires a single-line /p or /a command with a message.</translation>
     </message>
     <message>
         <source>剪贴板写入失败或内容不一致。</source>
@@ -6898,7 +6886,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>合并后关联项超过 10 个。请先减少本地关联，再保留修改更新，或选择采用来源版本。</source>
-        <translation>The merged entry has more than 10 links. Remove some local links and retry, or use the source version.</translation>
+        <translation>The merged entry would have more than 10 links. Remove some local links and choose “Apply update and keep my changes” again, or choose “Use source version”.</translation>
     </message>
     <message>
         <source>关联项必须存在，且提醒和宏只能关联另一种类型。</source>
@@ -6938,7 +6926,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>未登录 GitHub。</source>
-        <translation>Signed out of GitHub.</translation>
+        <translation>Not signed in to GitHub.</translation>
     </message>
     <message>
         <source>已登录 GitHub。</source>
@@ -6958,7 +6946,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已公开发布。刷新共享库后可查看。</source>
-        <translation>Published. Refresh the library to see it.</translation>
+        <translation>Published. Refresh the public library to see it.</translation>
     </message>
     <message>
         <source>处理失败，请打开 GitHub Issue 查看原因。</source>
@@ -7050,7 +7038,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>或者从常用宏示例开始</source>
-        <translation>Or start from a common macro</translation>
+        <translation>Or start with a sample macro</translation>
     </message>
     <message>
         <source>正在刷新共享库…</source>
@@ -7062,7 +7050,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>共享库联网已关闭</source>
-        <translation>The public library is offline</translation>
+        <translation>Online access for the public library is off</translation>
     </message>
     <message>
         <source>第一次刷新需要几秒钟。</source>
@@ -7070,7 +7058,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>共享库联网已关闭，仍可使用本地内容与缓存。打开「允许共享库联网」后，可以刷新并浏览大家投稿的内容。</source>
-        <translation>The public library is offline. Local and cached content remains available. Turn on “Allow public library network” to refresh and browse what others have submitted.</translation>
+        <translation>Online access for the public library is off. Local and cached content is still available. Turn on “Let the public library go online” to refresh the library and browse what others have submitted.</translation>
     </message>
     <message>
         <source>刷新共享库</source>
@@ -7078,7 +7066,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>允许联网并刷新</source>
-        <translation>Allow network and refresh</translation>
+        <translation>Allow network access and refresh</translation>
     </message>
     <message>
         <source>投稿进度</source>
@@ -7142,7 +7130,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>单点攻击</source>
-        <translation>Focus target</translation>
+        <translation>Focus fire</translation>
     </message>
     <message>
         <source>无敌提醒宏</source>
@@ -7150,7 +7138,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>OT宏</source>
-        <translation>OT macro</translation>
+        <translation>Aggro alert macro</translation>
     </message>
     <message>
         <source>禁止攻击宏</source>
@@ -7222,7 +7210,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>此条目的点赞暂不可用，请刷新共享库后重试。</source>
-        <translation>Likes are unavailable for this entry. Refresh the shared library and try again.</translation>
+        <translation>Likes are temporarily unavailable for this entry. Refresh the public library and try again.</translation>
     </message>
     <message>
         <source>暂时无法确认点赞结果，正在重新查询。</source>
@@ -7230,19 +7218,19 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>共享库点赞</source>
-        <translation>Shared library likes</translation>
+        <translation>Public library likes</translation>
     </message>
     <message>
         <source>此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。</source>
-        <translation>You can add or remove likes on GitHub with this build.</translation>
+        <translation>In-app likes aren’t configured in this version. You can add or remove likes on GitHub.</translation>
     </message>
     <message>
         <source>首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。</source>
-        <translation>Authorize GitHub once to add or remove likes in the app.</translation>
+        <translation>The first time you like an entry, authorize the app on GitHub. You can then add or remove likes in the app.</translation>
     </message>
     <message>
         <source>在 GitHub 点赞</source>
-        <translation>Open likes on GitHub</translation>
+        <translation>Like on GitHub</translation>
     </message>
     <message>
         <source>GitHub 请求过于频繁，请稍后再试。</source>
@@ -7313,7 +7301,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>Server region</translation>
+        <translation>Region</translation>
     </message>
     <message>
         <source>语言</source>
@@ -7654,7 +7642,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>另有 %1 条相似</source>
-        <translation>%1 more similar</translation>
+        <translation>Similar entries: %1 more</translation>
     </message>
     <message>
         <source>正文几乎一样的条目收在这里，只是提示音、空格或个别字不同。</source>
@@ -7710,7 +7698,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>没有匹配的副本</source>
-        <translation>No duty matches</translation>
+        <translation>No matching duties</translation>
     </message>
     <message>
         <source>收起「%1」</source>
@@ -7742,7 +7730,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>刷新共享库</source>
-        <translation>Refresh the public library</translation>
+        <translation>Refresh public library</translation>
     </message>
     <message>
         <source>允许共享库联网</source>
@@ -7769,11 +7757,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>共享库已显示新的核验状态。</source>
-        <translation>The shared library now shows the updated review status.</translation>
+        <translation>The public library now shows the updated review status.</translation>
     </message>
     <message>
         <source>条目又有更新，请以当前共享库状态为准。</source>
-        <translation>The entry changed again. Check its current status in the shared library.</translation>
+        <translation>The entry changed again. Check its current status in the public library.</translation>
     </message>
     <message>
         <source>条目修订已改变，请刷新后重新核验。</source>
@@ -7797,15 +7785,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。</source>
-        <translation>Tracking stopped. View the run on GitHub or refresh the shared library to check the entry’s status.</translation>
+        <translation>Tracking stopped. View the run on GitHub or refresh the public library to check the entry’s status.</translation>
     </message>
     <message>
         <source>工作流已完成，正在等待共享库刷新，可能要几分钟。</source>
-        <translation>The workflow has finished. Waiting for the shared library to refresh; this can take a few minutes.</translation>
+        <translation>The workflow has finished. Waiting for the public library to refresh; this can take a few minutes.</translation>
     </message>
     <message>
         <source>工作流已完成，但共享库还没显示新的核验状态（GitHub 的缓存可能要几分钟），请稍后点「刷新」。</source>
-        <translation>The workflow has finished, but the shared library does not show the new review status yet (GitHub’s cache can take a few minutes). Click “Refresh” again later.</translation>
+        <translation>The workflow has finished, but the public library does not show the new review status yet (GitHub’s cache can take a few minutes). Click “Refresh” again later.</translation>
     </message>
     <message>
         <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
@@ -7821,7 +7809,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>请先在共享库允许联网，以便更新和刷新核验状态。</source>
-        <translation>Allow network access in the shared library to change and refresh review status.</translation>
+        <translation>Allow network access in the public library to change and refresh review status.</translation>
     </message>
     <message>
         <source>刷新</source>
@@ -7849,7 +7837,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1，等待共享库刷新 · 公开修订 %2</source>
-        <translation>%1, waiting for the shared library to refresh · Public revision %2</translation>
+        <translation>%1, waiting for the public library to refresh · Public revision %2</translation>
     </message>
     <message>
         <source>%1 · 公开修订 %2</source>
@@ -7904,7 +7892,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>用 GitHub 账号直接提交；或者复制投稿正文，在浏览器打开的 GitHub 表单里粘贴并提交。</source>
-        <translation>Submit directly with your GitHub account, or copy the submission text and paste it into the GitHub form that opens in the browser.</translation>
+        <translation>Submit directly with your GitHub account, or copy the submission text, paste it into the GitHub form in your browser and submit the form.</translation>
     </message>
     <message>
         <source>把生成的 Issue 编号填进底部的「投稿进度」，随时查看处理状态。</source>
@@ -8000,7 +7988,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>许可</source>
-        <translation>Licence</translation>
+        <translation>License</translation>
     </message>
     <message>
         <source>复制投稿正文，在浏览器打开的 GitHub 表单里粘贴并提交。</source>
@@ -8008,7 +7996,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>会公开这 %1 项的类型、标题、正文、副本、BOSS / 阶段、职业、游戏版本、区服、语言、标签、来源和关联项，以及所选许可。只投稿你有权分享的文字，避免包含个人信息。</source>
-        <translation>The type, title, text, duty, boss / phase, job, game version, region, language, tags, source and linked items of these %1 items become public, with the license you choose. Submit only text you may share, and leave out personal information.</translation>
+        <translation>The following information will be public for every selected entry (%1): type, title, text, duty, boss / phase, job, game version, region, language, tags, source, linked items and the selected license. Only submit text you have the right to share. Leave out personal information.</translation>
     </message>
     <message>
         <source>收起全文</source>
@@ -8020,7 +8008,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>我确认撤回这 %1 项，撤回后不能取消。</source>
-        <translation>I confirm withdrawing these %1 items; this cannot be undone.</translation>
+        <translation>I confirm that I want to withdraw the selected entries (%1). This cannot be undone.</translation>
     </message>
     <message>
         <source>我确认来源，并同意按所选许可公开发布。</source>
@@ -8112,7 +8100,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>撤回后，这 %1 项不再出现在共享库里，别人不能再导入；已经导入的人在本地看到「已撤回」，你本地的条目照常保留。撤回不能取消，正文仍留在公开仓库的历史记录里；以后想再公开，需要新建一条再投稿。</source>
-        <translation>Once withdrawn, these %1 items no longer appear in the public library and nobody can import them; people who already imported them see Withdrawn on their copy, and your local items stay as they are. A withdrawal cannot be undone, and the text stays in the history of the public repository; to share it again later, create a new item and submit that.</translation>
+        <translation>After withdrawal, the selected entries (%1) disappear from the public library and others can no longer import them. Anyone who has already imported them will see “Withdrawn” on their local copies. Your own local copies are kept. Withdrawal cannot be undone. The text remains in the public repository’s history. To publish it again, create and submit a new entry.</translation>
     </message>
     <message>
         <source>选中的内容都已从共享库撤回，不能再投稿。</source>
@@ -8259,7 +8247,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>Server region</translation>
+        <translation>Region</translation>
     </message>
     <message>
         <source>共享库先只显示你的区服和界面语言的内容，在这里取消勾选就能看到其他的</source>
@@ -8283,7 +8271,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>到「共享库」里勾选，再导入到本地</source>
-        <translation>Tick entries in the public library, then import them</translation>
+        <translation>Select entries in the public library, then import them to Local</translation>
     </message>
     <message>
         <source>选一个之前导出的 .json 文件</source>
@@ -8315,7 +8303,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>从常用宏示例开始</source>
-        <translation>Start from a common macro</translation>
+        <translation>Start with a sample macro</translation>
     </message>
     <message>
         <source>职业</source>
@@ -8327,7 +8315,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>没有匹配的职业</source>
-        <translation>No matching job</translation>
+        <translation>No matching jobs</translation>
     </message>
 </context>
 <context>
@@ -8401,15 +8389,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>保存后，成就进度 +1</source>
-        <translation>Progress +1 on save</translation>
+        <translation>Achievement progress +1 on save</translation>
     </message>
     <message>
         <source>保存后，成就进度 −1</source>
-        <translation>Progress −1 on save</translation>
+        <translation>Achievement progress −1 on save</translation>
     </message>
     <message>
         <source>成就进度不变</source>
-        <translation>Progress unchanged</translation>
+        <translation>Achievement progress unchanged</translation>
     </message>
     <message>
         <source>这条记录已删除，需要先恢复记录才能计入进度。</source>
@@ -8461,19 +8449,19 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>上次提交可能已经保存。请连接原记录库后原样重试，或关闭后先在原记录库的历史记录中确认。</source>
-        <translation>The previous submission may have been saved. Reconnect to the original record store and retry unchanged, or close this form and check its history first.</translation>
+        <translation>Your last submission may already have been saved. Reconnect to the original record store and retry without changes, or close this form and check History in the original record store first.</translation>
     </message>
     <message>
         <source>记录库连接已变化，心情和心得尚未保存。请保留输入，并在原记录库的历史记录中确认后补录。</source>
-        <translation>The record store changed, and the mood and reflection were not saved. Keep what you typed, confirm the run in the original store&apos;s history, then add them there.</translation>
+        <translation>The connection to the record store changed. Your mood and notes haven’t been saved. Keep your input and check History in the original record store before adding them there.</translation>
     </message>
     <message>
         <source>记录已保存，上一条心得仍在保存中，请稍候重试。</source>
-        <translation>The run is saved; the previous reflection is still being saved, please retry in a moment.</translation>
+        <translation>The run was saved. The previous notes are still being saved. Please try again shortly.</translation>
     </message>
     <message>
         <source>记录已保存，心情和心得未保存，请重试。</source>
-        <translation>The run is saved, but the mood and reflection were not. Please retry.</translation>
+        <translation>The run was saved, but your mood and notes weren’t. Please try again.</translation>
     </message>
     <message>
         <source>通关</source>
@@ -8485,7 +8473,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>退出/放弃</source>
-        <translation>Abandoned</translation>
+        <translation>Left or abandoned</translation>
     </message>
     <message>
         <source>中途退出或队伍解散</source>
@@ -8493,7 +8481,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>进本前取消</source>
-        <translation>Match canceled</translation>
+        <translation>Canceled before entry</translation>
     </message>
     <message>
         <source>匹配成功但未进本</source>
@@ -8505,7 +8493,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>断线导致未完成</source>
-        <translation>Disconnected before finishing</translation>
+        <translation>Disconnected and couldn’t finish</translation>
     </message>
     <message>
         <source>中断</source>
@@ -8629,23 +8617,23 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已添加 %1 张图片，移除 %2 张</source>
-        <translation>Added %1 images, removed %2</translation>
+        <translation>Images added: %1 · Removed: %2</translation>
     </message>
     <message>
         <source>已添加 %1 张图片</source>
-        <translation>Added %1 images</translation>
+        <translation>Images added: %1</translation>
     </message>
     <message>
         <source>已移除 %1 张图片</source>
-        <translation>Removed %1 images</translation>
+        <translation>Images removed: %1</translation>
     </message>
     <message>
         <source>心得不能超过 2000 个字符。</source>
-        <translation>A reflection cannot exceed 2000 characters.</translation>
+        <translation>Notes can’t exceed 2,000 characters.</translation>
     </message>
     <message>
         <source>写了心得时，请在「这次感觉」中选择顺利、一般或糟心。</source>
-        <translation>If you write a reflection, choose Smooth, So-so or Rough under “How it felt”.</translation>
+        <translation>If you add notes, choose Smooth, So-so or Rough under “How it felt”.</translation>
     </message>
     <message>
         <source>还没有修改记录内容。</source>
@@ -8693,11 +8681,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>记录已保存，请重试图片</source>
-        <translation>Record saved; retry the images</translation>
+        <translation>Record saved. Retry saving the images.</translation>
     </message>
     <message>
         <source>记录已保存，请重试心情和心得</source>
-        <translation>Run saved; retry the mood and reflection</translation>
+        <translation>Record saved. Retry saving your mood and notes.</translation>
     </message>
     <message>
         <source>关闭</source>
@@ -8717,11 +8705,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>重试图片</source>
-        <translation>Retry images</translation>
+        <translation>Retry saving images</translation>
     </message>
     <message>
         <source>重试心情和心得</source>
-        <translation>Retry mood and reflection</translation>
+        <translation>Retry saving mood and notes</translation>
     </message>
     <message>
         <source>原样重试</source>
@@ -8741,11 +8729,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>请选择目标区服的角色档案。</source>
-        <translation>Select a character profile on the target region.</translation>
+        <translation>Select a character profile in the target region.</translation>
     </message>
     <message>
         <source>原角色成就 −1，%1 成就 +%2。</source>
-        <translation>Original character: −1. %1: +%2.</translation>
+        <translation>Achievement progress: original character −1, %1 +%2.</translation>
     </message>
     <message>
         <source>%1 成就 +%2。</source>
@@ -8792,7 +8780,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>排指导者任务，完成后离开副本</source>
-        <translation>Queue Mentor roulette, finish the duty, then leave</translation>
+        <translation>Queue for Mentor Roulette, finish the duty, then leave</translation>
     </message>
     <message>
         <source>步骤 1 排的任务</source>
@@ -8856,23 +8844,23 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>这个游戏版本已经有一份候选档案，列出了可能带有任务编号、副本和职业的几种报文。这一轮记下它们的内容，维护者据此确定具体位置，之后才能为这个区服正式自动记录。只需要做一轮。</source>
-        <translation>This game version already has a candidate profile listing the few messages that may carry the roulette id, the duty and the job. This round records their content so the maintainer can pin down the exact positions; only then can this region be recorded automatically. One round is enough.</translation>
+        <translation>This game version already has a candidate profile listing a few types of network messages that may contain the roulette ID, duty and job. This round records their contents so the maintainer can locate those fields. Only then can the app start recording runs automatically for this region. One round is enough.</translation>
     </message>
     <message>
         <source>这一轮会记录少数几种报文的内容，用来确定任务编号、副本和职业在报文里的位置。范围只限于这个游戏版本的候选档案里列出的报文；其中个别候选可能并不是我们以为的那一种，里面可能包含与你的角色有关的信息。文件只保存在这台电脑上，不会自动上传，由你决定是否发给维护者。</source>
-        <translation>This round records the content of a small number of message types, to find where the roulette id, the duty and the job sit in them. It is limited to the messages listed in this game version&apos;s candidate profile. A few of those candidates may not be what we think they are and could contain information related to your character. The file stays on this computer and is never uploaded automatically; you decide whether to send it to the maintainer.</translation>
+        <translation>This round records the contents of a few types of network messages to locate the roulette ID, duty and job. Only message types listed in the candidate profile for this game version are included. Some may differ from what we expect and could contain information about your character. The file stays on this computer and is never uploaded automatically. You decide whether to send it to the maintainer.</translation>
     </message>
     <message>
         <source>导出的文件只包含这一轮的证据，其中也有软件读到的任务、职业和副本，以及你在这一轮中改过的答案。软件自己也会在本机保留这些报文内容最多 30 天，期间生成的数据库备份同样包含它们，删除那些备份即可清除。</source>
-        <translation>The export contains evidence from this round only, including the roulette, job and duty the app read and any answers you changed in this round. The app itself also keeps these packet contents on this PC for up to 30 days, and database backups made in that time contain them too; deleting those backups removes them.</translation>
+        <translation>The export contains evidence from this round only, including the roulette, job and duty the app detected and any answers you changed in this round. The app also keeps the message contents on this PC for up to 30 days. Database backups made during that time include a copy. Delete those backups to remove the copies.</translation>
     </message>
     <message>
         <source>我已了解并同意这一轮记录这些报文的内容</source>
-        <translation>I understand and agree that this round records the content of these messages</translation>
+        <translation>I understand and agree that this round will record the contents of these network messages</translation>
     </message>
     <message>
         <source>现在启动游戏并登录角色，再依次完成下面四件事，每完成一件就勾上。游戏退出后软件会自动接着记录，重新启动游戏后不需要再点开始。</source>
-        <translation>Start the game and log in now, then do the four things below in order, ticking each one when done. The app keeps recording after the game exits; you do not need to press Start again after restarting the game.</translation>
+        <translation>Start the game and log in with your character now. Complete the four steps below in order, checking each one off as you finish. The app keeps recording after you quit the game. You don’t need to click Start again when you restart the game.</translation>
     </message>
     <message>
         <source>软件识别到的情况</source>
@@ -8916,7 +8904,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>当前后台服务无法按轮次限定证据，请更新软件后重试。</source>
-        <translation>The current Collector cannot limit evidence to one round. Update the app and try again.</translation>
+        <translation>The current background service can’t limit evidence to a single round. Update the app and try again.</translation>
     </message>
     <message>
         <source>待处理</source>
@@ -8928,7 +8916,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>重新连接后台服务后，可继续结束并导出这一轮。</source>
-        <translation>Reconnect to the Collector to finish and export this round.</translation>
+        <translation>Reconnect to the background service to finish and export this round.</translation>
     </message>
     <message>
         <source>这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称；清空的项按没有核对处理。</source>
@@ -8990,10 +8978,6 @@ SHA256: %3</translation>
         <translation>Confirm again</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>Capture command failed: </translation>
-    </message>
-    <message>
         <source>停止采证</source>
         <translation>Stop capture</translation>
     </message>
@@ -9010,7 +8994,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>指导者随机</source>
-        <translation>Mentor roulette</translation>
+        <translation>Mentor Roulette</translation>
     </message>
     <message>
         <source>其他随机</source>
@@ -9022,11 +9006,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>优先采指导者随机</source>
-        <translation>Mentor roulette first</translation>
+        <translation>Prioritize Mentor Roulette</translation>
     </message>
     <message>
         <source>没有导随资格时，用其他随机作对照</source>
-        <translation>If you can&apos;t queue Mentor, use another roulette for comparison</translation>
+        <translation>If you’re not eligible for Mentor Roulette, use another roulette for comparison</translation>
     </message>
     <message>
         <source>事件标记</source>
@@ -9041,16 +9025,12 @@ SHA256: %3</translation>
         <translation>Press within 3 seconds of the event. A marker you skip is recorded as missed; never add it afterwards.</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>Capture command failed: </translation>
-    </message>
-    <message>
         <source>这一轮的情况</source>
         <translation>This round</translation>
     </message>
     <message>
         <source>如实勾选，不要事后补点</source>
-        <translation>Be honest; don&apos;t add marks afterwards</translation>
+        <translation>Check what actually happened. Don’t add missed markers later.</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9065,7 +9045,7 @@ SHA256: %3</translation>
     <name>EvidencePage</name>
     <message>
         <source>捕获诊断</source>
-        <translation>Capture diagnostics</translation>
+        <translation>Diagnostics</translation>
     </message>
     <message>
         <source>新区服采证</source>
@@ -9077,11 +9057,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>核实能否区分你的不同角色 · 不新增正式记录</source>
-        <translation>Checks that your characters can be told apart · creates no records</translation>
+        <translation>Checks whether the app can tell your characters apart · no new runs added to your regular records</translation>
     </message>
     <message>
         <source>帮助适配其他区服 · 不新增正式记录</source>
-        <translation>Helps support other regions · creates no records</translation>
+        <translation>Helps add support for other regions · no new runs added to your regular records</translation>
     </message>
     <message>
         <source>下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。</source>
@@ -9100,7 +9080,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>正在取证 · 可以登录了</source>
-        <translation>Capturing · you can log in now</translation>
+        <translation>Capturing evidence · you can log in now</translation>
     </message>
     <message>
         <source>没有录到数据，不会保存文件。</source>
@@ -9112,7 +9092,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>启动游戏后会自动开始取证，看到「正在取证」再登录。</source>
-        <translation>Capture starts when the game launches. Log in only after you see “Capturing”.</translation>
+        <translation>Evidence collection starts automatically when the game launches. Log in only after you see “Capturing evidence”.</translation>
     </message>
     <message>
         <source>如果提示重启，完全退出游戏后再重开。</source>
@@ -9127,10 +9107,6 @@ SHA256: %3</translation>
         <translation>Stop capture</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>Capture command failed: </translation>
-    </message>
-    <message>
         <source>登录后报文会一直增加</source>
         <translation>The packet count keeps rising once you log in</translation>
     </message>
@@ -9140,7 +9116,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>报文 %1</source>
-        <translation>%1 packets</translation>
+        <translation>Packets: %1</translation>
     </message>
     <message>
         <source>数据可读，接着排本</source>
@@ -9223,7 +9199,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已复制回传说明，和两个文件一起发给维护者</source>
-        <translation>Report copied. Send it to the maintainer together with the two files</translation>
+        <translation>Note copied. Send it to the maintainer with the two files.</translation>
     </message>
     <message>
         <source>已复制回传说明，粘贴到 ZIP 旁边的文字里就行</source>
@@ -9231,7 +9207,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>私下交给维护者：trace.jsonl、trace.jsonl.sha256 和这段说明。</source>
-        <translation>Hand these to the maintainer privately: trace.jsonl, trace.jsonl.sha256 and this report.</translation>
+        <translation>Send trace.jsonl, trace.jsonl.sha256 and this note to the maintainer privately.</translation>
     </message>
     <message>
         <source>打包成一个 ZIP，私下交给维护者：采证文件、诊断 JSON、日志 collector-*.log（含几小段游戏主程序的指令字节）、截图和这段说明。</source>
@@ -9263,7 +9239,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>预览只针对最近一轮，要在下一轮或重开软件前处理。确认后会复制摘要并打开 GitHub 提交页；也可以把复制的 JSON 存成文件一起回传，不必发 Issue。</source>
-        <translation>The preview covers only the latest round; handle it before the next round or a restart. Confirming copies the summary and opens the GitHub form; you can also save the copied JSON as a file and send it along instead of filing an issue.</translation>
+        <translation>The preview covers only the latest round. Review it before starting another round or reopening the app. Confirming copies the summary and opens the GitHub form. You can also save the copied JSON to a file and send it along without filing an issue.</translation>
     </message>
     <message>
         <source>结论只说明这一轮读到的连接标识是否不同，不代表软件自动识别角色所用的登录标识；请把文件回传给维护者核对。</source>
@@ -9282,15 +9258,15 @@ SHA256: %3</translation>
     <name>EvidenceSaveStep</name>
     <message>
         <source>打开所在目录</source>
-        <translation>Open folder</translation>
+        <translation>Open containing folder</translation>
     </message>
     <message>
         <source>导出诊断报告</source>
-        <translation>Export report</translation>
+        <translation>Export diagnostic report</translation>
     </message>
     <message>
         <source>打开日志目录</source>
-        <translation>Open logs</translation>
+        <translation>Open log folder</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9331,10 +9307,6 @@ SHA256: %3</translation>
     <message>
         <source>错误码：</source>
         <translation>Error code: </translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>Capture command failed: </translation>
     </message>
     <message>
         <source>采证文件：%1</source>
@@ -9378,7 +9350,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>下一步：生成回传说明</source>
-        <translation>Next: write the note</translation>
+        <translation>Next: generate the note</translation>
     </message>
     <message>
         <source>还缺 %1 项，也能继续，回传说明里会注明</source>
@@ -9405,7 +9377,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>启动游戏，登录后确认数据可读</source>
-        <translation>Start the game and check the data is readable</translation>
+        <translation>Start the game and check that data is readable after login</translation>
     </message>
     <message>
         <source>排一把随机，按事件标记</source>
@@ -9421,7 +9393,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>这一轮没有得出结论：前三步没有全部确认并读到数据。请退出游戏后重做一轮，每一步进入游戏后等十秒左右再确认。</source>
-        <translation>This round reached no result: the first three steps were not all confirmed and read. Quit the game and do the round again, waiting about ten seconds after entering the game before you confirm each step.</translation>
+        <translation>This round was inconclusive. At least one of the first three steps lacked confirmation or data. Quit the game and repeat the round. At each step, wait about ten seconds after entering the game before confirming.</translation>
     </message>
     <message>
         <source>启动游戏，等到可以登录</source>
@@ -9453,31 +9425,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>自动选择（唯一推荐网卡）</source>
-        <translation>Auto (the one recommended adapter)</translation>
-    </message>
-    <message>
-        <source>未命名适配器</source>
-        <translation>Unnamed adapter</translation>
-    </message>
-    <message>
-        <source>%1 · 推荐</source>
-        <translation>%1 · recommended</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · 推荐</source>
-        <translation>%1 · %2 · recommended</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>已选网卡不可用</source>
-        <translation>Selected adapter unavailable</translation>
-    </message>
-    <message>
-        <source>自动选择</source>
-        <translation>Automatic</translation>
+        <translation>Auto-select (only recommended adapter)</translation>
     </message>
     <message>
         <source>已进入游戏</source>
@@ -9545,7 +9493,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>匹配弹窗出现</source>
-        <translation>The duty pops</translation>
+        <translation>The duty confirmation window appears</translation>
     </message>
     <message>
         <source>已进入</source>
@@ -9573,7 +9521,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>指导者随机</source>
-        <translation>Mentor roulette</translation>
+        <translation>Mentor Roulette</translation>
     </message>
     <message>
         <source>其他随机（%1）</source>
@@ -9585,7 +9533,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>中途加入</source>
-        <translation>Joined midway</translation>
+        <translation>Joined in progress</translation>
     </message>
     <message>
         <source>未通关</source>
@@ -9617,7 +9565,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>校验文件，和上面同一目录</source>
-        <translation>Checksum, same folder</translation>
+        <translation>Checksum file in the same folder as the file above</translation>
     </message>
     <message>
         <source>诊断报告 JSON</source>
@@ -9749,7 +9697,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>还不能判断：有的步骤确认得太早，没读到数据。在游戏里等十秒左右，再点那一步的「重新确认」。</source>
-        <translation>Not decided yet: a step was confirmed too early and no data was read. Wait about ten seconds in the game, then press Confirm again on that step.</translation>
+        <translation>Inconclusive so far. A step was confirmed too early to read any data. Wait about ten seconds in the game, then click “Confirm again” for that step.</translation>
     </message>
     <message>
         <source>计数：报文 %1 · 已写入标记 %2 · 解码失败 %3 · 队列丢弃 %4</source>
@@ -9765,11 +9713,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>这一轮用了软件在本机找到的读取方法，维护者要用日志里的查找结果为这个区服适配；含几小段游戏主程序的指令字节，在数据目录 logs</source>
-        <translation>This round used a reading method the app found on this PC; the maintainer needs the search results in the log to add support for this region; holds a few short runs of the game executable&apos;s machine code; in the data folder&apos;s logs</translation>
+        <translation>This round used a method the app found on this PC to read game data. The maintainer needs the search results in the log to add support for this region. The log is in the logs subfolder of the data folder and contains short snippets of machine code from the game executable.</translation>
     </message>
     <message>
         <source>这一轮软件没能在本机找到读懂游戏数据的方法，维护者要用日志里的查找结果排查；含几小段游戏主程序的指令字节，在数据目录 logs</source>
-        <translation>This round the app couldn&apos;t find a way on this PC to read the game data; the maintainer needs the search results in the log to look into it; holds a few short runs of the game executable&apos;s machine code; in the data folder&apos;s logs</translation>
+        <translation>This round, the app couldn’t find a way to read game data on this PC. The maintainer needs the search results in the log to investigate. The log is in the logs subfolder of the data folder and contains short snippets of machine code from the game executable.</translation>
     </message>
     <message>
         <source>缺失：%1</source>
@@ -9789,7 +9737,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>报文 %1</source>
-        <translation>%1 packets</translation>
+        <translation>Packets: %1</translation>
     </message>
     <message>
         <source>已确认 %1 / 5 步</source>
@@ -9833,7 +9781,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>等待选择游戏</source>
-        <translation>Waiting for you to pick the game</translation>
+        <translation>Waiting for game selection</translation>
     </message>
     <message>
         <source>正在取消等待</source>
@@ -9845,7 +9793,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>正在取证</source>
-        <translation>Capturing</translation>
+        <translation>Capturing evidence</translation>
     </message>
     <message>
         <source>还没有收到报文</source>
@@ -9865,7 +9813,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已保存 · 连接标识可以区分</source>
-        <translation>Saved · connection identifiers can tell them apart</translation>
+        <translation>Saved · connection IDs distinguish the characters</translation>
     </message>
     <message>
         <source>已保存 · 没有得出结论</source>
@@ -9873,7 +9821,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已保存 · 连接标识未能区分</source>
-        <translation>Saved · connection identifiers couldn&apos;t tell them apart</translation>
+        <translation>Saved · connection IDs couldn’t distinguish the characters</translation>
     </message>
     <message>
         <source>失败</source>
@@ -9911,10 +9859,6 @@ SHA256: %3</translation>
         <translation>I&apos;ve quit, check again</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>Capture command failed: </translation>
-    </message>
-    <message>
         <source>错误码：</source>
         <translation>Error code: </translation>
     </message>
@@ -9924,7 +9868,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>当前正在正式记录，不能切换为采证。已有版本的校准核实请用「工具 › 共享校准证据」。</source>
-        <translation>A formal recording is running, so it cannot switch to a capture. To verify a calibration for a known build, use Tools › Calibration evidence.</translation>
+        <translation>The app is recording runs and can’t switch to evidence capture. To verify calibration for a known game version, use Tools › Share calibration evidence.</translation>
     </message>
     <message>
         <source>Trace：%1
@@ -9948,11 +9892,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>核实软件能否区分你的不同角色：需要两个角色，按步骤轮流登录。文件里不含角色名。</source>
-        <translation>Checks that the app can tell your characters apart. You need two characters and log in with them in turn, step by step. The file holds no character names.</translation>
+        <translation>Checks whether the app can tell your characters apart. Follow the steps to log in with two characters in turn. The file contains no character names.</translation>
     </message>
     <message>
         <source>帮助适配尚未支持的区服：排一把随机，按事件标记。</source>
-        <translation>Helps support a region that is not supported yet: queue one roulette and mark each event.</translation>
+        <translation>Help add support for a new region. Queue for one roulette and mark each event.</translation>
     </message>
     <message>
         <source>区服</source>
@@ -9980,7 +9924,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>采证前可选检查</source>
-        <translation>Optional checks first</translation>
+        <translation>Optional pre-capture checks</translation>
     </message>
     <message>
         <source>收起</source>
@@ -10031,7 +9975,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>仅验证，不自动记录</source>
-        <translation>Verification only, nothing is recorded</translation>
+        <translation>Verification only. No runs are recorded automatically.</translation>
     </message>
     <message>
         <source>取证文件只存在本机</source>
@@ -10112,14 +10056,14 @@ SHA256: %3</translation>
     <name>GraphsTrendChart</name>
     <message>
         <source>%1 · %2 次</source>
-        <translation>%1 · %2 runs</translation>
+        <translation>%1 · Clears: %2</translation>
     </message>
 </context>
 <context>
     <name>HistoryAssignCharacterDialog</name>
     <message>
         <source>把 %1 条记录改到哪个角色？</source>
-        <translation>Move %1 record(s) to which character?</translation>
+        <translation>Which character should the selected records be assigned to? (%1 selected)</translation>
     </message>
     <message>
         <source>勾选的记录来自不同区服，只能一起改为「未分配」。要改到某个角色，请先按区服筛选，再勾选那个区服的记录。</source>
@@ -10150,7 +10094,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>勾选要显示的列，至少保留一列。按住列标题左右拖动可以调整顺序；拖动标题右侧的边缘可以调整列宽，双击边缘恢复该列的默认宽度。</source>
-        <translation>Tick the columns to show; at least one stays. Hold a column title and drag it sideways to change the order; drag the right edge of a title to change its width, and double-click the edge to restore the column&apos;s default width.</translation>
+        <translation>Check the columns you want to show. Keep at least one column visible. Drag a column header left or right to reorder columns. Drag its right edge to resize the column or double-click the edge to restore its default width.</translation>
     </message>
     <message>
         <source>恢复默认</source>
@@ -10248,7 +10192,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。</source>
-        <translation>Search by duty, job or a word from a note. Narrow the results by date and region on the right.</translation>
+        <translation>Search by duty, job or a keyword in the remarks. Narrow the results by date and region on the right.</translation>
     </message>
     <message>
         <source>组合类型、职业和结果等条件。找不到预期记录时，先检查筛选条件。</source>
@@ -10272,7 +10216,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>迁移区服</source>
-        <translation>Move server region</translation>
+        <translation>Move records to another region</translation>
     </message>
     <message>
         <source>中途加入</source>
@@ -10358,7 +10302,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>导出选中 CSV (%1)</source>
-        <translation>Export selected CSV (%1)</translation>
+        <translation>Export selected as CSV (%1)</translation>
     </message>
     <message>
         <source>导出 CSV</source>
@@ -10366,7 +10310,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>导出选中 JSON (%1)</source>
-        <translation>Export selected JSON (%1)</translation>
+        <translation>Export selected as JSON (%1)</translation>
     </message>
     <message>
         <source>导出 JSON</source>
@@ -10410,11 +10354,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>退出/放弃</source>
-        <translation>Abandoned</translation>
+        <translation>Left or abandoned</translation>
     </message>
     <message>
         <source>进本前取消</source>
-        <translation>Match canceled</translation>
+        <translation>Canceled before entry</translation>
     </message>
     <message>
         <source>断线</source>
@@ -10458,7 +10402,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>标记类型筛选，可多选</source>
-        <translation>Flag type filter, multiple choice</translation>
+        <translation>Filter by flag type (select one or more)</translation>
     </message>
     <message>
         <source>待复核</source>
@@ -10590,7 +10534,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已经勾选 %1 条记录（含其他页）。更改筛选将清空这些勾选，不会删除记录。</source>
-        <translation>%1 records are checked (including other pages). Changing filters clears these checks; no records are deleted.</translation>
+        <translation>Records selected across all pages: %1. Changing filters clears the selection without deleting any records.</translation>
     </message>
     <message>
         <source>保留勾选和筛选</source>
@@ -10602,15 +10546,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>永久删除 %1 条记录？</source>
-        <translation>Permanently delete %1 records?</translation>
+        <translation>Permanently delete the selected records (%1)?</translation>
     </message>
     <message>
         <source>恢复 %1 条记录？</source>
-        <translation>Restore %1 records?</translation>
+        <translation>Restore the selected records (%1)?</translation>
     </message>
     <message>
         <source>删除 %1 条记录？</source>
-        <translation>Delete %1 records?</translation>
+        <translation>Delete the selected records (%1)?</translation>
     </message>
     <message>
         <source>记录、心得、事件和修改内容会被永久删除，关联图片也会清理，无法恢复。已有备份、导出文件和分享图片会保留。图片清理失败时会保留清理任务，之后重试。</source>
@@ -10630,7 +10574,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>记录会移到“已删除”，不再计入统计，%1 天内可以恢复；到期后会自动永久删除。软件关闭期间到期的记录，会在下次启动时清理。</source>
-        <translation>The records move to “Deleted” and no longer count in stats. They can be restored within %1 days, after which they&apos;re permanently deleted automatically. Records that expire while the app is closed are cleaned up at the next launch.</translation>
+        <translation>The records move to “Deleted” and no longer count in stats. You can restore them until the retention period ends. Retention period in days: %1. After that, they are permanently deleted automatically. If the app is closed when they expire, cleanup runs at the next launch.</translation>
     </message>
     <message>
         <source>操作原因（必填）</source>
@@ -10646,19 +10590,19 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>确认永久删除</source>
-        <translation>Delete permanently</translation>
+        <translation>Confirm permanent deletion</translation>
     </message>
     <message>
         <source>确认恢复</source>
-        <translation>Restore</translation>
+        <translation>Confirm restore</translation>
     </message>
     <message>
         <source>确认删除</source>
-        <translation>Delete</translation>
+        <translation>Confirm deletion</translation>
     </message>
     <message>
         <source>搜索副本、职业、备注</source>
-        <translation>Search duties, jobs, notes</translation>
+        <translation>Search duties, jobs, remarks</translation>
     </message>
     <message>
         <source>标记 · %1</source>
@@ -10721,15 +10665,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>Server region</translation>
+        <translation>Region</translation>
     </message>
     <message>
         <source>未适配区服可协助采证</source>
-        <translation>Help support other regions</translation>
+        <translation>Help collect evidence for unsupported regions</translation>
     </message>
     <message>
         <source>帮助适配</source>
-        <translation>Help adapt</translation>
+        <translation>Help add support</translation>
     </message>
     <message>
         <source>重试</source>
@@ -10740,7 +10684,7 @@ SHA256: %3</translation>
     <name>HistoryRegionMigrationDialog</name>
     <message>
         <source>从 %2 迁移 %1 条记录</source>
-        <translation>Move %1 records from %2</translation>
+        <translation>Move records from %2 (%1 selected)</translation>
     </message>
     <message>
         <source>请选择目标区服</source>
@@ -10760,7 +10704,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
-        <translation>Add a character for this region in Settings › Achievements.</translation>
+        <translation>The target region has no characters. Add one in Settings › Achievement.</translation>
     </message>
     <message>
         <source>来源角色的起始次数不会变化。这些记录导入时如果已从来源的起始次数中扣除，迁移后请到「设置 › 成就」自行调整。</source>
@@ -10768,15 +10712,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1 条通关将计入目标角色。目标角色的起始次数为 %2。</source>
-        <translation>%1 completions will count toward the selected character, whose starting count is %2.</translation>
+        <translation>Clears to be credited to the target character: %1. That character&apos;s starting count is %2.</translation>
     </message>
     <message>
         <source>已包含在起始次数中的通关数（0–%1）</source>
-        <translation>Completions already in the starting count (0–%1)</translation>
+        <translation>Clears already included in the starting count (0–%1)</translation>
     </message>
     <message>
         <source>已包含的通关数</source>
-        <translation>Completions already included</translation>
+        <translation>Clears already included</translation>
     </message>
     <message>
         <source>目标起始次数变为 %1，目标成就进度增加 %2。来源起始次数保持原值。</source>
@@ -10891,7 +10835,7 @@ SHA256: %3</translation>
     <name>ImportRecordsDialog</name>
     <message>
         <source>全选整批可导入</source>
-        <translation>Select whole batch</translation>
+        <translation>Select all importable records in this batch</translation>
     </message>
     <message>
         <source>上一页</source>
@@ -10907,7 +10851,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1–%2 / %3 条</source>
-        <translation>%1–%2 / %3 rows</translation>
+        <translation>Rows %1–%2 of %3</translation>
     </message>
     <message>
         <source>图标识别得分 %1/100</source>
@@ -10959,11 +10903,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>离开 / 放弃</source>
-        <translation>Abandoned</translation>
+        <translation>Left or abandoned</translation>
     </message>
     <message>
         <source>进本前取消</source>
-        <translation>Match canceled</translation>
+        <translation>Canceled before entry</translation>
     </message>
     <message>
         <source>断线</source>
@@ -10975,7 +10919,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>未记录心情</source>
-        <translation>No mood</translation>
+        <translation>Mood not recorded</translation>
     </message>
     <message>
         <source>顺利</source>
@@ -11071,7 +11015,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>%1 张截图 · %2 条记录</source>
-        <translation>%1 screenshots · %2 records</translation>
+        <translation>Screenshots: %1 · Records: %2</translation>
     </message>
     <message>
         <source>暂时无法导入记录，请重新打开软件后重试。</source>
@@ -11115,7 +11059,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>职业未知</source>
-        <translation>No job</translation>
+        <translation>Unknown job</translation>
     </message>
     <message>
         <source>未勾选</source>
@@ -11167,7 +11111,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>勾选并下一条</source>
-        <translation>Check and next</translation>
+        <translation>Check and go to next</translation>
     </message>
     <message>
         <source>列表聚焦时也可按 Enter</source>
@@ -11183,7 +11127,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>文字识别参考分 %1 · %2</source>
-        <translation>Text recognition score %1 · %2</translation>
+        <translation>Estimated text recognition score: %1 · %2</translation>
     </message>
     <message>
         <source>表格记录没有原图，请对照原文件核对右侧内容和心得。</source>
@@ -11203,7 +11147,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>识别结果</source>
-        <translation>Recognized</translation>
+        <translation>Recognition results</translation>
     </message>
     <message>
         <source>收起识别提示</source>
@@ -11211,7 +11155,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>查看 %1 条识别提示</source>
-        <translation>Show %1 recognition hints</translation>
+        <translation>Show recognition hints (%1)</translation>
     </message>
     <message>
         <source>副本待复核：可能是「%1」。
@@ -11225,7 +11169,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>繁中服截图识别尚未验收，请对照原图逐项确认；副本候选仅使用繁中服目录。</source>
-        <translation>Screenshot import for the Traditional Chinese service has not been validated. Check every field against the original image; duty suggestions use only its regional catalog.</translation>
+        <translation>Screenshot recognition for the Traditional Chinese region has not yet been validated. Check each field against the original image. Duty suggestions use only that region&apos;s catalog.</translation>
     </message>
     <message>
         <source>副本</source>
@@ -11241,7 +11185,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>根据副本自动填写</source>
-        <translation>Filled in from the duty</translation>
+        <translation>Filled in automatically from the duty</translation>
     </message>
     <message>
         <source>根据匹配的副本资料自动填写类别</source>
@@ -11325,7 +11269,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>导入的记录会记在各区服的当前角色名下，起始次数也从当前角色扣除。要导入其他角色的记录，请先在总览把它设为当前角色；导入后也可以在历史记录里用「改角色」调整。</source>
-        <translation>Imported records are filed under each region&apos;s current character, and the starting count is deducted from that character too. To import another character&apos;s records, make it the current character on the Overview first; you can also move records afterwards with “Change character” in History.</translation>
+        <translation>Imported records are assigned to the current character in each region. Any deductions come from that character&apos;s starting count. To import records for another character, first select that character on Overview. After importing, you can also use “Change character” in History.</translation>
     </message>
     <message>
         <source>未包含：照常加在起始次数之上</source>
@@ -11345,7 +11289,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>%1 条已勾选记录的职业待确认，确认后才能导入</source>
-        <translation>%1 checked records have a job to confirm; confirm them to import</translation>
+        <translation>Selected records with an unconfirmed job: %1. Confirm the jobs before importing.</translation>
     </message>
     <message>
         <source>核对后勾选需要导入的记录</source>
@@ -11410,7 +11354,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>来源没有注明区服的记录归入的区服</source>
-        <translation>Region for records whose source names none</translation>
+        <translation>Default region for records with no region specified</translation>
     </message>
     <message>
         <source>中国大陆来源通常使用北京时间，不会填补游戏进出时间。</source>
@@ -11418,7 +11362,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>来源没有注明区服或注明为未知区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。</source>
-        <translation>Records whose source names no region, or names it as “Unknown region”, go to the region chosen here; records read from screenshots always go to CN. You can still change them one by one or in a batch after reading.</translation>
+        <translation>Records with no region or with “Unknown region” are assigned to the region selected here. Records from screenshots are initially assigned to China. After loading, you can still change the region individually or in bulk.</translation>
     </message>
     <message>
         <source>自定义时区</source>
@@ -11582,7 +11526,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>勾选记录中有 %1 条通关会计入各自区服的进度。它们已包含在对应区服的起始次数中吗？</source>
-        <translation>%1 selected clears will count toward their own regional progress. Are they already included in the starting counts for those regions?</translation>
+        <translation>Selected clears that count toward progress in their respective regions: %1. Are these clears already included in each region&apos;s starting count?</translation>
     </message>
     <message>
         <source>已包含：按区服扣除已计入的次数</source>
@@ -11590,11 +11534,11 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>%1：起始次数 %2，扣除 %3 次后为 %4；本次计入 %5 条通关。</source>
-        <translation>%1: starting count %2 becomes %4 after deducting %3; %5 clears will be added.</translation>
+        <translation>%1: The starting count changes from %2 to %4 after deducting %3. Clears to add: %5.</translation>
     </message>
     <message>
         <source>%1：保留起始次数 %2，本次另计 %3 条通关。</source>
-        <translation>%1: keep the starting count at %2 and add %3 clears.</translation>
+        <translation>%1: The starting count stays at %2. Additional clears to count: %3.</translation>
     </message>
     <message>
         <source>进入方式列名</source>
@@ -11610,14 +11554,14 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>该名称对应多个副本，请按编号选择；暂时无法确认时可保留未知。</source>
-        <translation>This name matches several duties. Choose by ID, or leave the identity unknown until you can confirm.</translation>
+        <translation>Several duties have this name. Choose one by ID or leave the duty unknown until you can confirm it.</translation>
     </message>
 </context>
 <context>
     <name>JobsPage</name>
     <message>
         <source>确认统计范围</source>
-        <translation>Check the region</translation>
+        <translation>Check the scope of the stats</translation>
     </message>
     <message>
         <source>查看职能分布</source>
@@ -11637,7 +11581,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>逐行对比职业的次数、中途加入、完成率和平均耗时。点击职业行可回看具体场次。</source>
-        <translation>Compare runs, joins in progress, completion rates and average times across jobs. Click a job row to review its runs.</translation>
+        <translation>Compare run counts, runs joined in progress, clear rates and average times by job. Click a job row to review its runs.</translation>
     </message>
     <message>
         <source>职业统计</source>
@@ -11649,7 +11593,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>未知职业 %1 次</source>
-        <translation>Unknown job: %1 runs</translation>
+        <translation>Runs with an unknown job: %1</translation>
     </message>
     <message>
         <source>职业统计读取失败，下方没有统计结果：%1</source>
@@ -11685,7 +11629,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>中途加入</source>
-        <translation>Joined late</translation>
+        <translation>Mid-run join</translation>
     </message>
     <message>
         <source>导随次数</source>
@@ -11700,7 +11644,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     <name>Main</name>
     <message>
         <source>检查捕获状态，补录场次，查看成就进度</source>
-        <translation>Check capture, add runs and track progress</translation>
+        <translation>Check capture status, add past runs and track achievement progress</translation>
     </message>
     <message>
         <source>筛选场次、查看详情和导出记录</source>
@@ -11712,19 +11656,19 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>查看副本排行，调整通关占比图</source>
-        <translation>Explore rankings and customize clear charts</translation>
+        <translation>View duty rankings and customize the clear share chart</translation>
     </message>
     <message>
         <source>查看职能分布，对比各职业完成率</source>
-        <translation>Compare role shares and job completion rates</translation>
+        <translation>View role distribution and compare clear rates by job</translation>
     </message>
     <message>
         <source>排查自动记录问题，导出诊断报告</source>
-        <translation>Troubleshoot capture and export a report</translation>
+        <translation>Troubleshoot automatic recording and export a diagnostic report</translation>
     </message>
     <message>
         <source>调整界面、语音播报和成就目标</source>
-        <translation>Set appearance, voice alerts and goals</translation>
+        <translation>Adjust the interface, voice announcements and achievement goals</translation>
     </message>
     <message>
         <source>切换到 GitCode 下载？</source>
@@ -11764,15 +11708,15 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>读不到游戏数据</source>
-        <translation>No game data</translation>
+        <translation>Can&apos;t read game data</translation>
     </message>
     <message>
         <source>等待游戏</source>
-        <translation>Waiting</translation>
+        <translation>Waiting for game</translation>
     </message>
     <message>
         <source>等待选择游戏</source>
-        <translation>Choose a game</translation>
+        <translation>Waiting for game selection</translation>
     </message>
     <message>
         <source>校准中</source>
@@ -11816,7 +11760,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>确认恢复</source>
-        <translation>Restore</translation>
+        <translation>Confirm restore</translation>
     </message>
     <message>
         <source>确认撤销</source>
@@ -11828,7 +11772,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>确认删除</source>
-        <translation>Delete</translation>
+        <translation>Confirm deletion</translation>
     </message>
     <message>
         <source>刚刚完成</source>
@@ -11836,7 +11780,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>确认表示你已核对这条记录。结果不会被改写，只会取消“待复核”标记，并记入修改记录。要改成“通关”或“离开”，请用“手动修正”填写结果。</source>
-        <translation>Confirming means you&apos;ve checked this record. The result isn&apos;t changed; only the “Needs review” flag is removed, and this is logged in the edit history. To change it to “Cleared” or “Left”, use “Correct manually” to fill in the result.</translation>
+        <translation>Confirming means you&apos;ve checked this record. The result stays the same. Only the “Needs review” flag is removed, and this is logged in the edit history. To change the result to “Cleared” or “Left or abandoned”, use “Correct manually”.</translation>
     </message>
     <message>
         <source>核对并启用</source>
@@ -11860,7 +11804,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>自动寻找网络路径</source>
-        <translation>Finding a network path</translation>
+        <translation>Finding a network path automatically</translation>
     </message>
     <message>
         <source>打开新区服采证</source>
@@ -11970,7 +11914,7 @@ Recorder</translation>
     </message>
     <message>
         <source>已收起到待处理，记录和草稿已保留</source>
-        <translation>Moved to To review; the record and draft are kept</translation>
+        <translation>Moved to “To do”. Your record and draft are saved.</translation>
     </message>
     <message>
         <source>原因</source>
@@ -12037,7 +11981,7 @@ Recorder</translation>
     </message>
     <message>
         <source>可多选</source>
-        <translation>Choose any</translation>
+        <translation>Select multiple</translation>
     </message>
     <message>
         <source>清空</source>
@@ -12083,7 +12027,7 @@ Recorder</translation>
     </message>
     <message>
         <source>发送要播报的文字、音色和语速。文字可能包含副本名、进度，以及你在播报模板中填写的内容。不会额外发送账号、角色名、队友、游戏报文或设备身份信息。</source>
-        <translation>The text to announce, the voice and the rate. The text may include duty names, progress and anything you wrote in the announcement templates. No account, character name, party members, game packets or device identity are sent.</translation>
+        <translation>The text to be read aloud, the selected voice and the speech rate are sent. The text may include duty names, progress and anything you entered in the announcement templates. The app does not separately send account details, character names, party member information, game packets or device identifiers.</translation>
     </message>
     <message>
         <source>发给谁</source>
@@ -12091,11 +12035,11 @@ Recorder</translation>
     </message>
     <message>
         <source>微软 Azure 语音（你填写的区域）。请求由后台服务发送。对方能看到你的 IP 地址，并按自己的隐私政策处理文字。</source>
-        <translation>Microsoft Azure Speech (in the region you enter). Requests are sent by the background service. The service can see your IP address and handles the text under its own privacy policy.</translation>
+        <translation>Microsoft Azure Speech (in the region you enter). The background service sends the requests. Microsoft can see your IP address and processes the text under its own privacy policy.</translation>
     </message>
     <message>
         <source>你填写地址的 OpenAI 兼容服务。请求由后台服务发送。对方能看到你的 IP 地址，并按自己的隐私政策处理文字。</source>
-        <translation>The OpenAI-compatible service at the address you enter. Requests are sent by the background service. The service can see your IP address and handles the text under its own privacy policy.</translation>
+        <translation>The OpenAI-compatible service at the URL you enter. The background service sends the requests. The provider can see your IP address and processes the text under its own privacy policy.</translation>
     </message>
     <message>
         <source>密钥</source>
@@ -12256,7 +12200,7 @@ Recorder</translation>
     <name>OverlayCurrentDutyModule</name>
     <message>
         <source>当前副本</source>
-        <translation>Duty</translation>
+        <translation>Current duty</translation>
     </message>
     <message>
         <source>已匹配</source>
@@ -12450,11 +12394,11 @@ Recorder</translation>
     </message>
     <message>
         <source>当前阶段待识别</source>
-        <translation>Waiting to identify the stage</translation>
+        <translation>Waiting to identify the current phase</translation>
     </message>
     <message>
         <source>当前阶段暂无提醒或宏。</source>
-        <translation>No reminders or macros for this stage.</translation>
+        <translation>No reminders or macros for this phase.</translation>
     </message>
     <message>
         <source>提醒与宏</source>
@@ -12580,7 +12524,7 @@ Recorder</translation>
     </message>
     <message>
         <source>展开完整浮窗</source>
-        <translation>Expand</translation>
+        <translation>Expand full overlay</translation>
     </message>
     <message>
         <source>已匹配</source>
@@ -12732,7 +12676,7 @@ Recorder</translation>
     </message>
     <message>
         <source>我知道了</source>
-        <translation>Understood</translation>
+        <translation>Got it</translation>
     </message>
 </context>
 <context>
@@ -12836,7 +12780,7 @@ Recorder</translation>
     </message>
     <message>
         <source>退出 / 放弃</source>
-        <translation>Left / abandoned</translation>
+        <translation>Left or abandoned</translation>
     </message>
     <message>
         <source>稍后再说</source>
@@ -12884,7 +12828,7 @@ Recorder</translation>
     </message>
     <message>
         <source>记下这次导随的感想：新人表现、机制提醒、想对自己说的话……</source>
-        <translation>Jot down how this run went: how the newcomers did, mechanics you called out, a note to yourself…</translation>
+        <translation>Jot down your thoughts on this run, such as how the newcomers did, reminders about mechanics or a note to yourself…</translation>
     </message>
     <message>
         <source>粘贴图片</source>
@@ -12936,7 +12880,7 @@ Recorder</translation>
     </message>
     <message>
         <source>在历史记录中复核</source>
-        <translation>Review in history</translation>
+        <translation>Review in History</translation>
     </message>
     <message>
         <source>已保存的笔记有变化。下面保留了旧草稿，请选择要继续编辑的内容。最新笔记：
@@ -13100,7 +13044,7 @@ Recorder</translation>
     </message>
     <message>
         <source>保存逐条 PNG</source>
-        <translation>Save PNGs</translation>
+        <translation>Save separate PNGs</translation>
     </message>
     <message>
         <source>保存合成长图</source>
@@ -13168,7 +13112,7 @@ Recorder</translation>
     </message>
     <message>
         <source>选取日期范围，再按职业或副本类型筛选。更改筛选前请先确认是否要保留当前选择。</source>
-        <translation>Set a date range, then filter by job or duty type. Changing the filters can clear your selection.</translation>
+        <translation>Set a date range, then filter by job or duty type. Before changing the filters, decide whether to keep your current selection.</translation>
     </message>
     <message>
         <source>在最新和最早的心得之间切换排序，方便从头回顾或查看最近的记录。</source>
@@ -13220,7 +13164,7 @@ Recorder</translation>
     </message>
     <message>
         <source>%1 条心得 · 第 %2 / %3 页</source>
-        <translation>%1 notes · page %2 / %3</translation>
+        <translation>Notes: %1 · Page %2 / %3</translation>
     </message>
     <message>
         <source>刷新</source>
@@ -13260,7 +13204,7 @@ Recorder</translation>
     </message>
     <message>
         <source>当前已选 %1 条心得。清空选择后再应用新筛选？</source>
-        <translation>%1 notes are selected. Clear the selection and apply the new filters?</translation>
+        <translation>Notes selected: %1. Clear the selection and apply the new filters?</translation>
     </message>
     <message>
         <source>保留当前筛选</source>
@@ -13351,7 +13295,7 @@ Recorder</translation>
     </message>
     <message>
         <source>这个区服暂时不能自动识别角色，换角色上线前请在这里选一下。</source>
-        <translation>Characters can&apos;t be detected automatically on this region yet. Before logging in as another character, choose it here.</translation>
+        <translation>Automatic character detection isn&apos;t available in this region yet. Before logging in as another character, select that character here.</translation>
     </message>
     <message>
         <source>还差 %1 次</source>
@@ -13484,12 +13428,12 @@ Recorder</translation>
     <message>
         <source>只有确认「通关」才计入导随次数。
 收起后草稿保留，可从浮窗「待处理」继续。</source>
-        <translation>Only runs confirmed as Cleared count toward your total.
-Collapsing keeps your draft; pick it up again from To review in the overlay.</translation>
+        <translation>Only runs confirmed as “Cleared” count toward your Mentor Roulette total.
+Dismissing the reminder keeps your draft. Continue from “To do” in the overlay.</translation>
     </message>
     <message>
         <source>收起到待处理，稍后再确认</source>
-        <translation>Move to To review and confirm later</translation>
+        <translation>Move to “To do” and confirm later</translation>
     </message>
     <message>
         <source>这条记录已删除或暂时无法读取。草稿仍可复制，当前不能提交。</source>
@@ -13587,7 +13531,7 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     </message>
     <message>
         <source>在历史记录中复核</source>
-        <translation>Review in history</translation>
+        <translation>Review in History</translation>
     </message>
     <message>
         <source>完成</source>
@@ -13625,7 +13569,7 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     <name>RunDetailPanel</name>
     <message>
         <source>进入方式</source>
-        <translation>Entry</translation>
+        <translation>Entry mode</translation>
     </message>
     <message>
         <source>否</source>
@@ -13705,7 +13649,7 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     </message>
     <message>
         <source>识别可信度</source>
-        <translation>Detection confidence</translation>
+        <translation>Confidence</translation>
     </message>
     <message>
         <source>待复核</source>
@@ -13829,7 +13773,7 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     </message>
     <message>
         <source>%1 条</source>
-        <translation>%1 events</translation>
+        <translation>Events: %1</translation>
     </message>
     <message>
         <source>手动记录，没有网络事件。</source>
@@ -13984,7 +13928,7 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     </message>
     <message>
         <source>共 %1 个副本</source>
-        <translation>%1 duties</translation>
+        <translation>Duties: %1</translation>
     </message>
     <message>
         <source>职业</source>
@@ -14004,18 +13948,18 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     </message>
     <message>
         <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
-        <translation>The target region has no characters. Add one in Settings › Achievements.</translation>
+        <translation>The target region has no characters. Add one in Settings › Achievement.</translation>
     </message>
     <message>
         <source>该场通关已包含在目标起始次数（%1）中</source>
-        <translation>This completion is already included in the target starting count (%1)</translation>
+        <translation>This clear is already included in the target character&apos;s starting count (%1)</translation>
     </message>
 </context>
 <context>
     <name>RunWizardResultStep</name>
     <message>
         <source>进入方式</source>
-        <translation>Entry</translation>
+        <translation>Entry mode</translation>
     </message>
     <message>
         <source>%1，%2</source>
@@ -14078,7 +14022,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>进本前取消：进本与结束时间可留空。</source>
-        <translation>Match canceled: entered and ended times can stay blank.</translation>
+        <translation>Canceled before entry: “Entered at” and “Ended at” can be left blank.</translation>
     </message>
     <message>
         <source>跨天？</source>
@@ -14094,19 +14038,19 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>程序未运行时手动补录</source>
-        <translation>Added manually while the app wasn&apos;t running</translation>
+        <translation>Manually added a run missed while the app was closed</translation>
     </message>
     <message>
         <source>例如：程序未运行时手动补录；网络中断但实际已通关</source>
-        <translation>e.g. added manually while the app wasn&apos;t running; disconnected but actually cleared</translation>
+        <translation>e.g. manually added a run missed while the app was closed, or cleared despite a network interruption</translation>
     </message>
     <message>
         <source>进本与结束时间都可留空；两者齐全才计算耗时，缺一则不计入平均耗时。</source>
-        <translation>Entered and ended times can both stay blank; the duration is worked out only when both are filled in, otherwise the record is left out of the average duration.</translation>
+        <translation>Entry and end times are optional. Duration is calculated only when both are filled in. If either is missing, the run is excluded from the average duration.</translation>
     </message>
     <message>
         <source>进本与结束时间都可留空；未填写进本时间的记录不计入平均耗时。</source>
-        <translation>Entered and ended times can both stay blank; records without an entry time are left out of the average duration.</translation>
+        <translation>Entry and end times are optional. Runs without an entry time are excluded from the average duration.</translation>
     </message>
     <message>
         <source>备注</source>
@@ -14114,7 +14058,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>例如：程序未运行时手动补录</source>
-        <translation>e.g. added manually while the app wasn&apos;t running</translation>
+        <translation>e.g. manually added a run missed while the app was closed</translation>
     </message>
     <message>
         <source>图片保存在软件安装目录：%1</source>
@@ -14142,11 +14086,11 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>心得（可选）</source>
-        <translation>Reflection (optional)</translation>
+        <translation>Note (optional)</translation>
     </message>
     <message>
         <source>写一句心得；只选心情时，将以心情文字保存。</source>
-        <translation>Write a short reflection; with only a mood chosen, the mood&apos;s words are saved.</translation>
+        <translation>Write a short note. If you only select a mood, its label is saved as the note.</translation>
     </message>
     <message>
         <source>修改前后对比</source>
@@ -14209,7 +14153,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>打开捕获诊断</source>
-        <translation>Open capture diagnostics</translation>
+        <translation>Open Diagnostics</translation>
     </message>
     <message>
         <source>版权与来源</source>
@@ -14225,7 +14169,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权），状态效果图标取自 XIVAPI v2。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）；状态效果的英文与日文名称取自 XIVAPI v2，简体与繁体中文名称取自这两份文本导出。</source>
-        <translation>Icons from XIVAPI v2 and Gamer Escape (community services that are only the means of access and own no copyright); status effect icons from XIVAPI v2. Name data from XIVAPI v2, thewakingsands/ffxiv-datamining-cn (a community export of the CN client text) and thewakingsands/ffxiv-datamining-tc (a community export of the Traditional Chinese client&apos;s text); English and Japanese status effect names come from XIVAPI v2, Simplified and Traditional Chinese ones from those two exports.</translation>
+        <translation>Icons were obtained from XIVAPI v2 and Gamer Escape. These community services provide access to the icons and do not own the copyright to them. Status effect icons came from XIVAPI v2. Name data came from XIVAPI v2, thewakingsands/ffxiv-datamining-cn (a community export of the China client text) and thewakingsands/ffxiv-datamining-tc (a community export of the Traditional Chinese client text). English and Japanese status effect names came from XIVAPI v2. Simplified and Traditional Chinese status effect names came from the two exports, respectively.</translation>
     </message>
     <message>
         <source>本软件按 GPL-3.0-or-later 开源，使用 Machina.FFXIV（GPL-3.0）与 Qt 6（LGPL-3.0；Qt Graphs 为 GPL-3.0）。Npcap 不随本软件分发，由用户自行安装并遵守其许可条款。完整清单见安装目录下的 THIRD_PARTY_NOTICES.md。</source>
@@ -14264,7 +14208,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>可设为 1–90 天，当前保留 %1 天</source>
-        <translation>1–90 days; currently %1 days</translation>
+        <translation>Allowed range: 1–90 days. Current setting: %1</translation>
     </message>
     <message>
         <source>可设为 1–90 天，正在读取当前设置…</source>
@@ -14284,7 +14228,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>点「检查数据」可检查记录数据库是否损坏，软件启动和备份时也会检查。「自动备份」和「立即备份」都只备份数据库，不含备注图片，图片需另行备份。备份结果会显示数据完整性检查的结论。</source>
-        <translation>Click “Check data” to check whether the record database is damaged; it&apos;s also checked at startup and on backup. “Automatic backup” and “Back up now” only back up the database, not note images, which you need to back up separately. Backup results show the outcome of the integrity check.</translation>
+        <translation>Click “Check data” to check the records database for damage. The app also checks it at startup and during backups. “Automatic backup” and “Back up now” back up only the database. Images attached to remarks must be backed up separately. Backup results include the integrity check result.</translation>
     </message>
     <message>
         <source>已删除</source>
@@ -14296,15 +14240,15 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>删除记录会先移到「已删除」，可以恢复。默认保留 30 天，到期永久删除记录、心得和备注图片。旧版本中已删除的记录从升级日起算。</source>
-        <translation>Deleted records first move to “Deleted” and can be restored. They&apos;re kept for 30 days by default, after which the records, notes and note images are permanently deleted. Records deleted in older versions count from the upgrade date.</translation>
+        <translation>Deleted records move to “Deleted” and can be restored. After the retention period (30 days by default), the records, notes and images attached to remarks are permanently deleted. For records deleted in older versions, the retention period starts on the upgrade date.</translation>
     </message>
     <message>
         <source>按天自动清理</source>
-        <translation>Keep for set days</translation>
+        <translation>Auto-delete after a set number of days</translation>
     </message>
     <message>
         <source>永不自动清理</source>
-        <translation>Keep forever</translation>
+        <translation>Never auto-delete</translation>
     </message>
     <message>
         <source>保留天数</source>
@@ -14312,7 +14256,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>当前保留 %1 天。恢复后停止计时，再次删除会重新计时。</source>
-        <translation>Currently kept for %1 days. Restoring stops the clock; deleting again restarts it.</translation>
+        <translation>Current retention period in days: %1. Restoring a record stops the timer. Deleting it again restarts the timer.</translation>
     </message>
     <message>
         <source>可设为 1–36500 天，点「保存」后生效。</source>
@@ -14355,7 +14299,7 @@ Turning this off excludes the clear from achievement progress, but the run still
     </message>
     <message>
         <source>同时有 NVIDIA 独显和可用核显时，优先用核显显示本软件，减少误录。重启软件后生效，无法保证回放选中游戏。</source>
-        <translation>If both an NVIDIA GPU and integrated graphics are available, this app prefers integrated graphics to reduce accidental recordings. Restart the app to apply. Instant Replay may still select the wrong window.</translation>
+        <translation>If a dedicated NVIDIA GPU and integrated graphics are both available, the app prefers integrated graphics to reduce accidental recordings. Restart the app to apply this change. Instant Replay may still select the wrong window.</translation>
     </message>
     <message>
         <source>录屏时隐藏统计浮窗</source>
@@ -14381,9 +14325,9 @@ Turning this off excludes the clear from achievement progress, but the run still
         <source>优先按游戏程序文件识别区服，其次看安装路径。
 路径也无法判断时可手动选择，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>The game executable takes priority, followed by the install path.
-If the path cannot identify the region, select it manually. Saving checks the region again.
-The region cannot be changed while listening or collecting evidence.</translation>
+        <translation>The app identifies the game region from the game executable first, then from the installation path.
+If neither identifies the region, select it manually. The app checks again after you save.
+You cannot change the region while listening or collecting evidence.</translation>
     </message>
     <message>
         <source>当前后台服务不支持这项设置，暂时无法修改。</source>
@@ -14431,11 +14375,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，可能仍按它原来使用的时区（通常是电脑的时区）计算。后台服务重新连接后会再发送一次。</source>
-        <translation>Can&apos;t confirm yet whether the background service adopted this time zone: which calendar days have records, how records with only a date are ordered, the overview&apos;s clears over time and the counts for the last 7 and 30 days, and the dates in exported CSV files may still be worked out in the time zone it used before (usually the computer&apos;s). It&apos;s sent again once the background service reconnects.</translation>
+        <translation>The app can&apos;t yet confirm whether the background service applied this time zone. The previous time zone (usually your computer&apos;s) may still determine which calendar days show records, how date-only records are sorted, the “Clears over time” chart and 7-day and 30-day counts on Overview, and dates in exported CSV files. The app will send the selected time zone again when the service reconnects.</translation>
     </message>
     <message>
         <source>后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，仍按它原来使用的时区（通常是电脑的时区）计算。</source>
-        <translation>The background service didn&apos;t adopt this time zone: which calendar days have records, how records with only a date are ordered, the overview&apos;s clears over time and the counts for the last 7 and 30 days, and the dates in exported CSV files are still worked out in the time zone it used before (usually the computer&apos;s).</translation>
+        <translation>The background service did not apply this time zone. The previous time zone (usually your computer&apos;s) still determines which calendar days show records, how date-only records are sorted, the “Clears over time” chart and 7-day and 30-day counts on Overview, and dates in exported CSV files.</translation>
     </message>
     <message>
         <source>随 FF14 自动开始捕获</source>
@@ -14467,7 +14411,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>游戏更新后，软件可能需要重新识别排本和进出副本。开启后照常完成随机任务，按提示核对即可。校准完成前暂时不能自动记录。关闭后，游戏更新时可能需要等待软件更新才能恢复自动记录。</source>
-        <translation>After a game update, the app may need to relearn queueing and entering and leaving duties. With this on, just complete roulettes as usual and review as prompted. Automatic recording is unavailable until calibration is done. With it off, you may have to wait for an app update to get automatic recording back after a game update.</translation>
+        <translation>After a game update, the app may need to relearn how to detect when you queue for, enter or leave a duty. With automatic calibration on, complete roulettes as usual and review the results when prompted. Automatic recording is unavailable until calibration finishes. If you turn calibration off, you may need to wait for an app update before automatic recording works again.</translation>
     </message>
     <message>
         <source>自动识别登录的角色</source>
@@ -14475,7 +14419,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>默认开启，目前对国服和国际服有效。有多个角色时，登录游戏后软件会认出是哪个角色并自动切换；第一次见到的角色会在总览询问一次。软件不读取角色名，只在本机保存一个无法还原成角色信息的标记。关闭后改为在总览手动切换角色。</source>
-        <translation>On by default; currently effective on the Chinese and Global services. If you have several characters, the app recognizes which one you logged in as and switches automatically; a character it sees for the first time is asked about once on the Overview. The app does not read character names; it keeps only a marker on this computer that cannot be turned back into character information. When off, switch characters by hand on the Overview.</translation>
+        <translation>On by default. Currently supported in the China and Global regions. If you have several characters, the app detects which one you log in as and switches to it automatically. The first time it detects a character, it asks you about that character once on Overview. The app does not read character names. It stores only a local identifier that cannot be used to reconstruct character information. If you turn this off, switch characters manually on Overview.</translation>
     </message>
     <message>
         <source>游戏更新后获取其他玩家的共享校准</source>
@@ -14519,7 +14463,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>重新下载最新正式版</source>
-        <translation>Download latest stable again</translation>
+        <translation>Download latest stable release again</translation>
     </message>
     <message>
         <source>外观</source>
@@ -14579,7 +14523,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>通关后按下方方式提醒；关闭提醒后仍可从历史记录补写。</source>
-        <translation>Use the method below to remind you after clears. If reminders are off, you can still add notes from history.</translation>
+        <translation>After a clear, you&apos;ll get a reminder as shown below. If reminders are off, you can still add notes from History.</translation>
     </message>
     <message>
         <source>提醒方式</source>
@@ -14607,7 +14551,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>记录的时间按哪个时区显示和填写。数据仍按统一时间保存，切换不会改动任何记录。</source>
-        <translation>The time zone in which record times are shown and entered. Data is still stored in universal time; switching changes no record.</translation>
+        <translation>Choose the time zone for viewing and entering record times. Times are still stored in UTC. Changing this setting won&apos;t change any records.</translation>
     </message>
     <message>
         <source>跟随系统（%1）</source>
@@ -14654,7 +14598,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>正在读取已保存的目标和起始次数，读取完成后才能修改和保存。</source>
-        <translation>Loading the saved goal and starting count. You can edit and save once it has loaded.</translation>
+        <translation>Loading the saved goal and starting count. You can edit and save them once loading is complete.</translation>
     </message>
     <message>
         <source>角色</source>
@@ -14690,7 +14634,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>确认删除</source>
-        <translation>Confirm delete</translation>
+        <translation>Confirm deletion</translation>
     </message>
     <message>
         <source>删除</source>
@@ -14702,11 +14646,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>软件已经认出 %1 个游戏角色是「%2」。认错了可以解除，下次登录时会在总览重新询问；已有的记录不变。</source>
-        <translation>The app has recognized %1 game character(s) as “%2”. If that is wrong, release it: the Overview asks again at the next login. Existing records stay as they are.</translation>
+        <translation>Game characters linked to “%2”: %1. If this is incorrect, select “Unlink”. You&apos;ll be asked again on the Overview page the next time you log in. Existing records won&apos;t change.</translation>
     </message>
     <message>
         <source>解除</source>
-        <translation>Release</translation>
+        <translation>Unlink</translation>
     </message>
     <message>
         <source>不统计的角色</source>
@@ -14714,7 +14658,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>有 %1 个角色被设为不统计，它们的记录不计入任何角色的进度。</source>
-        <translation>%1 character(s) are set to untracked; their records count toward no character&apos;s progress.</translation>
+        <translation>Untracked characters: %1. Their records don&apos;t count toward any character&apos;s progress.</translation>
     </message>
     <message>
         <source>重新询问</source>
@@ -14746,7 +14690,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>尚未绑定游戏角色。</source>
-        <translation>No game character is bound yet.</translation>
+        <translation>No game characters linked yet.</translation>
     </message>
     <message>
         <source>暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。</source>
@@ -14765,7 +14709,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>设置语音播报</source>
-        <translation>Set up voice alerts</translation>
+        <translation>Set up voice announcements</translation>
     </message>
     <message>
         <source>核对成就目标</source>
@@ -15013,7 +14957,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>将备份 %1 的损坏文件，再重置共享校准状态。此版本将只用本机校准，已保存的记录不受影响。若要再次获取共享校准，请点「清空校准进度」重新观察，尚未完成的本机校准进度也会清空。</source>
-        <translation>The damaged file for %1 will be backed up before shared calibration is reset. This version will use local calibration only. Saved records will stay intact. To look for shared calibrations again, select “Clear calibration progress”. This also clears unfinished local calibration progress.</translation>
+        <translation>The damaged file for %1 will be backed up before the shared calibration state is reset. This version will use local calibration only. Saved records won&apos;t be affected. To get shared calibrations again, select “Clear calibration progress” to restart observation. This also clears any unfinished local calibration progress.</translation>
     </message>
     <message>
         <source>重试保存</source>
@@ -15076,22 +15020,22 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>有待处理记录时显示。</source>
-        <translation>Appears when there are to-do records.</translation>
+        <translation>Appears when there are records in “To do”.</translation>
     </message>
     <message>
         <source>所选内容进本后或有待处理记录时显示。</source>
-        <translation>The selected modules appear once a duty begins or when there are to-do records.</translation>
+        <translation>The selected modules appear after you enter a duty or when there are records in “To do”.</translation>
     </message>
     <message>
         <source>所选内容进本后显示。</source>
-        <translation>The selected modules appear once a duty begins.</translation>
+        <translation>The selected modules appear after you enter a duty.</translation>
     </message>
 </context>
 <context>
     <name>StatisticsFloatingWindow</name>
     <message>
         <source>浮窗录屏设置失败</source>
-        <translation>Capture setting failed</translation>
+        <translation>Couldn&apos;t apply the overlay&apos;s screen recording setting</translation>
     </message>
     <message>
         <source>导随统计浮窗</source>
@@ -15173,11 +15117,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>程序未运行时手动补录</source>
-        <translation>Added manually while the app wasn&apos;t running</translation>
+        <translation>Manually added a run missed while the app was closed</translation>
     </message>
     <message>
         <source>永久删除已删除的记录</source>
-        <translation>Permanently delete deleted records</translation>
+        <translation>Permanently remove previously deleted records</translation>
     </message>
     <message>
         <source>恢复已删除的记录</source>
@@ -15213,7 +15157,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>依据导入来源审计维护历史身份；缺游戏时间保留待补充，不作为采集结果待复核。</source>
-        <translation>Identity kept from the import source audit; missing play times stay incomplete instead of being flagged for review as captured results.</translation>
+        <translation>The source audit identifies this as an imported record. If the play time is missing, the record remains “Incomplete” and isn&apos;t marked as a captured result that “Needs review”.</translation>
     </message>
 </context>
 <context>
@@ -15240,7 +15184,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>未记录心情</source>
-        <translation>No mood</translation>
+        <translation>Mood not recorded</translation>
     </message>
     <message>
         <source>未记录</source>
@@ -15270,7 +15214,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <name>TrendBars</name>
     <message>
         <source>%1 · %2 次</source>
-        <translation>%1 · %2 runs</translation>
+        <translation>%1 · Clears: %2</translation>
     </message>
 </context>
 <context>
@@ -15354,11 +15298,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已收到游戏网络数据，但还读不出内容，暂时不能自动记录。开始监听时游戏已有连接，请保持本软件开启，回到游戏标题画面重新登录。请查看「捕获诊断」。</source>
-        <translation>Game network data is arriving, but its content can&apos;t be read yet, so automatic recording is temporarily unavailable. The game was already connected when listening began: keep the app open, return to the title screen and log in again. See “Capture diagnostics”.</translation>
+        <translation>Game network data is arriving, but its content can&apos;t be read yet, so automatic recording is temporarily unavailable. The game was already connected when listening began: keep the app open, return to the title screen and log in again. See “Diagnostics”.</translation>
     </message>
     <message>
         <source>已收到游戏网络数据，但还读不出内容，暂时不能自动记录。软件正在确认原因，请稍候。请查看「捕获诊断」。</source>
-        <translation>Game network data is arriving, but its content can&apos;t be read yet, so automatic recording is temporarily unavailable. The app is working out why; please wait. See “Capture diagnostics”.</translation>
+        <translation>Game network data is arriving, but its content can&apos;t be read yet, so automatic recording is temporarily unavailable. The app is working out why; please wait. See “Diagnostics”.</translation>
     </message>
     <message>
         <source>暂时读不到可识别的游戏数据。</source>
@@ -15390,7 +15334,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>导随异常结束</source>
-        <translation>Mentor run ended abnormally</translation>
+        <translation>Mentor run ended unexpectedly</translation>
     </message>
     <message>
         <source>上一条笔记仍在保存中，请稍候再试。</source>
@@ -15414,7 +15358,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>%1 条记录的图片暂时没能清理，软件会自动重试。%2</source>
-        <translation>Images for %1 records couldn&apos;t be cleaned up yet; the app will retry automatically. %2</translation>
+        <translation>Records with failed image cleanup: %1. The app will retry automatically. %2</translation>
     </message>
     <message>
         <source>图片已清理，但清理结果还没保存，软件会自动重试：%1 %2</source>
@@ -15454,11 +15398,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已重新检测到 %1 张网卡</source>
-        <translation>Checked again: %1 network adapters found</translation>
+        <translation>Checked again. Network adapters found: %1</translation>
     </message>
     <message>
         <source>已重新检测到 %1 张网卡（尚未安装 Npcap，暂时不能自动记录）</source>
-        <translation>Checked again: %1 network adapters found (Npcap isn&apos;t installed yet, so no automatic recording for now)</translation>
+        <translation>Checked again. Network adapters found: %1 (automatic recording is unavailable until Npcap is installed)</translation>
     </message>
     <message>
         <source>无法访问剪贴板。</source>
@@ -15470,7 +15414,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>没能打开浏览器，请手动访问 https://npcap.com 下载驱动。</source>
-        <translation>Couldn&apos;t open the browser. Go to https://npcap.com yourself to download the driver.</translation>
+        <translation>Couldn&apos;t open the browser. Visit https://npcap.com manually to download the driver.</translation>
     </message>
     <message>
         <source>没能打开浏览器，请在 GitHub 的 MentorRouletteRecorder 仓库中提交反馈。</source>
@@ -15478,7 +15422,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>导随记录器意见反馈</source>
-        <translation>Mentor Roulette Recorder feedback</translation>
+        <translation>Mentor Recorder feedback</translation>
     </message>
     <message>
         <source>后台服务不可用，暂时不能自动记录。%1</source>
@@ -15525,7 +15469,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>导随异常结束</source>
-        <translation>Mentor run ended unexpectedly.</translation>
+        <translation>Mentor run ended unexpectedly</translation>
     </message>
 </context>
 <context>
@@ -15540,11 +15484,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>无法读取游戏版本，暂时不能自动记录。请确认游戏文件完整，再点「重新检测游戏」。</source>
-        <translation>The game version could not be read, so automatic recording is unavailable. Check the game files, then select Detect game again.</translation>
+        <translation>The game version couldn&apos;t be read, so automatic recording is unavailable for now. Verify the game files, then click “Check game again”.</translation>
     </message>
     <message>
         <source>正在检查游戏安装位置、区服和版本，请稍候…</source>
-        <translation>Checking the game installation, region and version. Please wait…</translation>
+        <translation>Checking the game&apos;s installation location, region and version. Please wait…</translation>
     </message>
     <message>
         <source>正在连接自动记录服务，请稍候。</source>
@@ -15552,7 +15496,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>正在进行你主动开启的元数据采证，自动记录已暂停。请在「捕获诊断」停止采证。</source>
-        <translation>Metadata collection you started is in progress, so automatic recording is paused. Stop collecting in “Capture diagnostics”.</translation>
+        <translation>Metadata collection you started is in progress, so automatic recording is paused. Stop collecting in “Diagnostics”.</translation>
     </message>
     <message>
         <source>正在检查自动记录设置…</source>
@@ -15568,7 +15512,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>没能开启自动记录，请点「重试自动记录」或查看「捕获诊断」。%1</source>
-        <translation>Couldn&apos;t turn on automatic recording. Click “Retry automatic recording” or see “Capture diagnostics”. %1</translation>
+        <translation>Couldn&apos;t turn on automatic recording. Click “Retry automatic recording” or see “Diagnostics”. %1</translation>
     </message>
     <message>
         <source>正在检查验证工具是否已停止…</source>
@@ -15596,7 +15540,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>所选游戏已退出，记录已暂停。单开时重新启动同一游戏会自动接续；无法确认时请在总览或捕获诊断页重新选择游戏窗口。</source>
-        <translation>The selected game has exited, so recording is paused. With a single client, restarting the same game resumes automatically; if that can&apos;t be confirmed, choose the game window again on Overview or the Capture diagnostics page.</translation>
+        <translation>The selected game has closed, so recording is paused. If you restart the same game with only one client running, recording resumes automatically. If the app can&apos;t identify the game, select its window again on the Overview or Diagnostics page.</translation>
     </message>
     <message>
         <source>暂时无法确认游戏的启动时间，记录已暂停。请重新检测后选择游戏窗口。</source>
@@ -15604,11 +15548,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>检测到多个游戏客户端，请在总览或捕获诊断页选择要记录的游戏窗口。</source>
-        <translation>Several game clients detected. Choose the game window to record on Overview or the Capture diagnostics page.</translation>
+        <translation>Several game clients detected. Choose the game window to record on Overview or the Diagnostics page.</translation>
     </message>
     <message>
         <source>尚未确定要记录的游戏，请在总览或捕获诊断页选择要记录的游戏窗口。</source>
-        <translation>No game chosen for recording yet. Choose the game window to record on Overview or the Capture diagnostics page.</translation>
+        <translation>No game chosen for recording yet. Choose the game window to record on Overview or the Diagnostics page.</translation>
     </message>
     <message>
         <source>等待游戏启动 · 可查看历史记录与统计</source>
@@ -15620,15 +15564,15 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>目前还不支持这个区服的自动记录，校准也不会自动开始。请查看「捕获诊断」，期间可以先手动记录。</source>
-        <translation>Automatic recording is not supported for this region yet, and calibration will not start by itself. See “Capture diagnostics”; you can record by hand in the meantime.</translation>
+        <translation>Automatic recording is not supported for this region yet, and calibration will not start by itself. See “Diagnostics”; you can record by hand in the meantime.</translation>
     </message>
     <message>
         <source>找不到游戏的安装位置，无法确认游戏版本，暂时不能自动记录。请确认游戏已启动，再查看「捕获诊断」。</source>
-        <translation>Can&apos;t find where the game is installed, so its version can&apos;t be confirmed and automatic recording is unavailable for now. Make sure the game is running, then see “Capture diagnostics”.</translation>
+        <translation>Can&apos;t find where the game is installed, so its version can&apos;t be confirmed and automatic recording is unavailable for now. Make sure the game is running, then see “Diagnostics”.</translation>
     </message>
     <message>
         <source>还没有适用于当前游戏版本的支持文件，暂时不能自动记录。请查看「捕获诊断」，期间可以先手动记录。</source>
-        <translation>There&apos;s no support file for this game version yet, so automatic recording is unavailable for now. See “Capture diagnostics”; meanwhile you can record manually.</translation>
+        <translation>There&apos;s no support file for this game version yet, so automatic recording is unavailable for now. See “Diagnostics”; meanwhile you can record manually.</translation>
     </message>
     <message>
         <source>正在准备自动记录，请稍候…</source>
@@ -15636,7 +15580,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。请按「捕获诊断」中的说明安装。</source>
-        <translation>The Npcap driver isn&apos;t installed, so automatic recording is unavailable for now. Install it as described in “Capture diagnostics”.</translation>
+        <translation>The Npcap driver isn&apos;t installed, so automatic recording is unavailable for now. Install it as described in “Diagnostics”.</translation>
     </message>
     <message>
         <source>%1（代码 %2）</source>
@@ -15644,7 +15588,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>暂时不能自动记录。%1 请查看「捕获诊断」。</source>
-        <translation>Automatic recording is unavailable for now. %1 See “Capture diagnostics”.</translation>
+        <translation>Automatic recording is unavailable for now. %1 See “Diagnostics”.</translation>
     </message>
     <message>
         <source>正在启动自动记录服务，请稍候…</source>
@@ -15664,7 +15608,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>暂时读不到游戏数据（%1），正在重试。请查看「捕获诊断」。</source>
-        <translation>Can&apos;t read game data right now (%1); retrying. See “Capture diagnostics”.</translation>
+        <translation>Can&apos;t read game data right now (%1); retrying. See “Diagnostics”.</translation>
     </message>
     <message>
         <source>正在连接游戏，暂时不能自动记录。</source>
@@ -15672,7 +15616,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>暂时读不到游戏数据，正在重试。%1 请查看「捕获诊断」。</source>
-        <translation>Can&apos;t read game data right now; retrying. %1 See “Capture diagnostics”.</translation>
+        <translation>Can&apos;t read game data right now; retrying. %1 See “Diagnostics”.</translation>
     </message>
     <message>
         <source>当前游戏版本需要校准。%1</source>
@@ -15680,7 +15624,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>共享校准已通过检查。请在「捕获诊断」的「共享校准」中阅读说明，点「同意，开始记录」。</source>
-        <translation>A shared calibration passed its checks. Read the notes under “Shared calibrations” in “Capture diagnostics”, then click “Agree and start recording”.</translation>
+        <translation>A shared calibration passed its checks. Read the notes under “Shared calibrations” in “Diagnostics”, then click “Agree and start recording”.</translation>
     </message>
     <message>
         <source>正在校准当前游戏版本。请照常完成随机任务，再按提示核对。完成前暂时不能自动记录。</source>
@@ -15692,15 +15636,15 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>校准遇到了问题，暂时不能自动记录。请查看「捕获诊断」。</source>
-        <translation>Calibration ran into a problem, so automatic recording is unavailable for now. See “Capture diagnostics”.</translation>
+        <translation>Calibration ran into a problem, so automatic recording is unavailable for now. See “Diagnostics”.</translation>
     </message>
     <message>
         <source>%1 请查看「捕获诊断」。</source>
-        <translation>%1 See “Capture diagnostics”.</translation>
+        <translation>%1 See “Diagnostics”.</translation>
     </message>
     <message>
         <source>当前监听路径暂未收到游戏流量。请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。</source>
-        <translation>The monitored path has not received game traffic yet. Click “Check adapters again” in “Capture diagnostics” and follow the adapter guidance.</translation>
+        <translation>The monitored path has not received game traffic yet. Click “Check adapters again” in “Diagnostics” and follow the adapter guidance.</translation>
     </message>
     <message>
         <source>正在监听，但还没有收到可识别的游戏数据。</source>
@@ -15712,7 +15656,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>自动寻找网络路径未能恢复读取，请查看「捕获诊断」中的说明。</source>
-        <translation>Automatic network path discovery could not restore reading. See the instructions in “Capture diagnostics”.</translation>
+        <translation>The app still can&apos;t read game data after searching for a network path automatically. See the instructions in “Diagnostics”.</translation>
     </message>
 </context>
 <context>
@@ -15766,7 +15710,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>正在读取完整会话与锚点索引……</source>
-        <translation>Loading the full session and anchor index…</translation>
+        <translation>Loading the complete index of sessions and anchors…</translation>
     </message>
     <message>
         <source>观测数量发生变化，需重新刷新后查看锚点配对。</source>
@@ -15782,11 +15726,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>%1 · %2 · %3 条</source>
-        <translation>%1 · %2 · %3 observations</translation>
+        <translation>%1 · %2 · Observations: %3</translation>
     </message>
     <message>
         <source>已读取全部 %1 条观测；进本／离开为推断，请对照实际经历核对。</source>
-        <translation>All %1 observations loaded; entry / exit are inferred, so check them against what actually happened.</translation>
+        <translation>All observations loaded (%1). Duty entry and exit are inferred. Compare them with what actually happened.</translation>
     </message>
     <message>
         <source>有新观测，刷新后重新计算完整锚点配对。</source>
@@ -15802,7 +15746,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>当前后台服务无法按轮次限定证据，请更新软件后重试。</source>
-        <translation>The current Collector cannot limit evidence to one round. Update the app and try again.</translation>
+        <translation>The current background service can’t limit evidence to a single round. Update the app and try again.</translation>
     </message>
 </context>
 <context>
@@ -15849,15 +15793,15 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>验证等待中（不自动记录）</source>
-        <translation>Validation waiting (no automatic recording)</translation>
+        <translation>Waiting for validation (no automatic recording)</translation>
     </message>
     <message>
         <source>验证取证中（不自动记录）</source>
-        <translation>Validation capturing (no automatic recording)</translation>
+        <translation>Collecting evidence for validation (no automatic recording)</translation>
     </message>
     <message>
         <source>验证停止中（正在排空已接收标记）</source>
-        <translation>Validation stopping (draining received markers)</translation>
+        <translation>Stopping validation (processing remaining markers)</translation>
     </message>
     <message>
         <source>候选观测中；VERIFIED 解析可独立生成正式记录</source>
@@ -15905,15 +15849,15 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>验证等待中</source>
-        <translation>Validation waiting</translation>
+        <translation>Waiting for validation</translation>
     </message>
     <message>
         <source>验证取证中</source>
-        <translation>Validation capturing</translation>
+        <translation>Collecting evidence for validation</translation>
     </message>
     <message>
         <source>验证停止中</source>
-        <translation>Validation stopping</translation>
+        <translation>Stopping validation</translation>
     </message>
     <message>
         <source>候选观测中</source>
@@ -16094,7 +16038,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <name>mr::DutyCommunityController</name>
     <message>
         <source>记录服务未连接</source>
-        <translation>Collector disconnected</translation>
+        <translation>Recording service not connected</translation>
     </message>
     <message>
         <source>导出提醒和宏</source>
@@ -16117,7 +16061,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>区服、版本或校准候选已变化，请重新预览当前摘要。</source>
-        <translation>The server region, version or calibration candidate changed. Preview the current summary again.</translation>
+        <translation>The region, version or calibration candidate changed. Preview the current summary again.</translation>
     </message>
     <message>
         <source>当前后台服务尚不支持证据摘要，请更新并重启软件。</source>
@@ -16133,11 +16077,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>尚未确认区服和游戏版本，请先启动并选择游戏窗口。</source>
-        <translation>The server region and game version aren&apos;t confirmed yet. Start the game and choose its window first.</translation>
+        <translation>The region and game version aren&apos;t confirmed yet. Start the game and choose its window first.</translation>
     </message>
     <message>
         <source>当前尚无可用的协议观测，请检查捕获诊断中的监听条件。</source>
-        <translation>No protocol observations available yet. Check the listening conditions in Capture diagnostics.</translation>
+        <translation>No protocol observations available yet. Check the listening conditions in Diagnostics.</translation>
     </message>
     <message>
         <source>本机证据存储当前不可用，请检查本地存储状态后重试。</source>
@@ -16169,7 +16113,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>采证仍在进行或排空中，请停止并等待保存完成后再预览。</source>
-        <translation>Collection is still running or draining. Stop it and wait until it&apos;s saved before previewing.</translation>
+        <translation>Evidence collection is still running or processing pending data. Stop collection and wait for the data to be saved before previewing.</translation>
     </message>
     <message>
         <source>本次采证未成功完成，请查看采证面板的具体错误后重新采集。</source>
@@ -16189,11 +16133,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>尚未准确识别区服和游戏版本，请确认游戏窗口及区服后重新采证。</source>
-        <translation>The server region and game version weren&apos;t identified reliably. Check the game window and server region, then collect again.</translation>
+        <translation>The region and game version weren&apos;t identified reliably. Check the game window and region, then collect again.</translation>
     </message>
     <message>
         <source>本次采证超过摘要处理上限，请缩短采证范围后重试。</source>
-        <translation>This collection exceeds the summary size limit. Collect over a shorter span and try again.</translation>
+        <translation>There&apos;s too much data to summarize. Try collecting evidence over a shorter period.</translation>
     </message>
     <message>
         <source>本机采证文件无法通过完整性检查或读取，请重新采证。</source>
@@ -16256,11 +16200,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已导出 %1 · %2 行 · %3</source>
-        <translation>Exported %1 · %2 rows · %3</translation>
+        <translation>Exported %1 · Rows: %2 · %3</translation>
     </message>
     <message>
         <source>已导出 %1 · %2 条 · %3</source>
-        <translation>Exported %1 · %2 records · %3</translation>
+        <translation>Exported %1 · Records: %2 · %3</translation>
     </message>
     <message>
         <source>备份失败：%1</source>
@@ -16272,7 +16216,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>备份已保存到 %1 · %2 · 数据检查通过 · 已清理 %3 份旧备份</source>
-        <translation>Backup saved to %1 · %2 · data check passed · %3 old backups removed</translation>
+        <translation>Backup saved to %1 · %2 · Data check passed · Old backups removed: %3</translation>
     </message>
     <message>
         <source>后台服务尚未连接，暂时无法导出诊断报告。请稍后重试。</source>
@@ -16324,7 +16268,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>没能打开 %1，请在文件资源管理器中自行打开。</source>
-        <translation>Couldn&apos;t open %1. Open it yourself in File Explorer.</translation>
+        <translation>Couldn&apos;t open %1. Please open it manually in File Explorer.</translation>
     </message>
     <message>
         <source>已打开 %1</source>
@@ -16355,7 +16299,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>区服</source>
-        <translation>Server region</translation>
+        <translation>Region</translation>
     </message>
     <message>
         <source>副本开始</source>
@@ -16367,7 +16311,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>进入方式</source>
-        <translation>Entry</translation>
+        <translation>Entry mode</translation>
     </message>
     <message>
         <source>中途加入</source>
@@ -16431,11 +16375,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>退出/放弃</source>
-        <translation>Abandoned</translation>
+        <translation>Left or abandoned</translation>
     </message>
     <message>
         <source>进本前取消</source>
-        <translation>Match canceled</translation>
+        <translation>Canceled before entry</translation>
     </message>
     <message>
         <source>断线</source>
@@ -16471,7 +16415,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已匹配导随</source>
-        <translation>Mentor run matched</translation>
+        <translation>Mentor Roulette match found</translation>
     </message>
     <message>
         <source>已进入副本</source>
@@ -16483,7 +16427,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>结束时评定</source>
-        <translation>Pending</translation>
+        <translation>Assessed at run end</translation>
     </message>
     <message>
         <source>高</source>
@@ -16519,7 +16463,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>没有检测到 Npcap 驱动，装好之后回到捕获诊断页点“重新检测”。</source>
-        <translation>Npcap driver not detected. After installing it, go back to the Capture diagnostics page and click “Check again”.</translation>
+        <translation>Npcap driver not detected. After installing it, go back to the Diagnostics page and click “Check again”.</translation>
     </message>
     <message>
         <source>没有检测到正在运行的游戏。</source>
@@ -16531,7 +16475,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>监听没有在运行。</source>
-        <translation>Listening isn&apos;t running.</translation>
+        <translation>Not listening.</translation>
     </message>
     <message>
         <source>当前游戏版本暂不支持自动记录。</source>
@@ -16663,7 +16607,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>成就计数设置</source>
-        <translation>Achievement counting</translation>
+        <translation>Achievement counting settings</translation>
     </message>
     <message>
         <source>备注</source>
@@ -16786,7 +16730,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>远程物理</source>
-        <translation>Ranged</translation>
+        <translation>Physical ranged</translation>
     </message>
     <message>
         <source>魔法</source>
@@ -16805,7 +16749,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>所选游戏已退出，记录已暂停。单开时重新启动同一游戏会自动接续；无法确认时请重新选择游戏窗口。</source>
-        <translation>The selected game has exited, so recording is paused. With a single client, restarting the same game resumes automatically; if that can&apos;t be confirmed, choose the game window again.</translation>
+        <translation>The selected game has closed, so recording is paused. If you restart the same game with only one client running, recording resumes automatically. If the app can&apos;t identify the game, select its window again.</translation>
     </message>
     <message>
         <source>暂时无法确认游戏的启动时间，记录已暂停。请重新检测后选择游戏窗口。</source>
@@ -16833,7 +16777,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>请在 15 秒内点击要记录的 FF14 窗口；选中后会锁定它。</source>
-        <translation>Click the FFXIV window to record within 15 seconds; it&apos;s locked once picked.</translation>
+        <translation>Click the FFXIV window you want to record within 15 seconds. Recording will be locked to that window.</translation>
     </message>
     <message>
         <source>采集服务未连接，记录对象没有改变。连接恢复后请重新选择。</source>
@@ -16845,14 +16789,14 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已锁定所选游戏。切换前台窗口不会改变记录对象。</source>
-        <translation>The selected game is locked. Switching the foreground window won&apos;t change the game to record.</translation>
+        <translation>Recording is locked to the selected game. Switching windows won&apos;t change which game is recorded.</translation>
     </message>
 </context>
 <context>
     <name>mr::HistoryController</name>
     <message>
         <source>已迁移 %1 条记录的区服。</source>
-        <translation>Moved %1 records to the selected region.</translation>
+        <translation>Records moved to the selected region: %1.</translation>
     </message>
     <message>
         <source>批量操作尚未完成，请稍后调整筛选。</source>
@@ -16864,7 +16808,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>当前后台服务不支持勾选全部。已保留现有勾选，请更新软件后重试。</source>
-        <translation>This Collector version does not support selecting all records. Your selection was kept. Update the app and try again.</translation>
+        <translation>The current background service doesn&apos;t support selecting all records. Your selection was kept. Update the app and try again.</translation>
     </message>
     <message>
         <source>请选择有效操作并填写 1–500 字原因。</source>
@@ -16876,7 +16820,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>恢复和永久删除只能用于“已删除”中的记录。</source>
-        <translation>Restore and permanent delete only work on records in “Deleted”.</translation>
+        <translation>Only records in “Deleted” can be restored or permanently deleted.</translation>
     </message>
     <message>
         <source>%1 操作尚未发送。连接恢复后，请保留勾选和原因重试。</source>
@@ -16884,7 +16828,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>%1 操作结果尚未确认。请保留勾选和原因后重试，同一请求不会重复修改记录。</source>
-        <translation>%1 The result isn&apos;t confirmed yet. Keep the checks and reason and try again; the same request won&apos;t change records twice.</translation>
+        <translation>%1 The result hasn&apos;t been confirmed yet. Keep your selection and reason unchanged and try again. Repeating the same request won&apos;t change records twice.</translation>
     </message>
     <message>
         <source>%1 请刷新列表查看当前记录；如需重试，请取消并重新勾选发生变化的记录。</source>
@@ -16892,23 +16836,23 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已把 %1 条记录改到所选角色。</source>
-        <translation>%1 record(s) moved to the selected character.</translation>
+        <translation>Records reassigned to the selected character: %1.</translation>
     </message>
     <message>
         <source>已把 %1 条记录改为不属于任何角色。</source>
-        <translation>%1 record(s) now belong to no character.</translation>
+        <translation>Records no longer assigned to any character: %1.</translation>
     </message>
     <message>
         <source>已恢复 %1 条记录。</source>
-        <translation>Restored %1 records.</translation>
+        <translation>Records restored: %1.</translation>
     </message>
     <message>
         <source>已永久删除 %1 条记录。 关联图片将随后清理，清理失败时会保留任务并重试。已有备份和导出文件会保留。</source>
-        <translation>Permanently deleted %1 records. Their images will be cleaned up afterwards; if cleanup fails, the task is kept and retried. Existing backups and exported files are kept.</translation>
+        <translation>Records permanently deleted: %1. Associated images will be removed later. If cleanup fails, the app will keep the task and retry. Existing backups and exported files will be kept.</translation>
     </message>
     <message>
         <source>已移到“已删除” %1 条记录。</source>
-        <translation>Moved %1 records to “Deleted”.</translation>
+        <translation>Records moved to “Deleted”: %1.</translation>
     </message>
     <message>
         <source>已保存 %1 修订 %2 · 统计已重算</source>
@@ -16980,7 +16924,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>该记录不在待复核状态。</source>
-        <translation>This record doesn&apos;t need review.</translation>
+        <translation>This record isn&apos;t marked as “Needs review”.</translation>
     </message>
     <message>
         <source>必须填写撤销原因。</source>
@@ -16996,7 +16940,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>请输入 1–36500 天，或选择永不自动清理。</source>
-        <translation>Enter 1–36500 days, or choose “Keep forever”.</translation>
+        <translation>Enter 1–36500 days, or choose “Never auto-delete”.</translation>
     </message>
     <message>
         <source>已保存删除记录的保留期。</source>
@@ -17041,7 +16985,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>正在本地识别 %1 / %2：%3</source>
-        <translation>Recognizing locally %1 / %2: %3</translation>
+        <translation>Reading screenshot %1 of %2 on this device: %3</translation>
     </message>
     <message>
         <source>正在读取内容并检查重复记录，尚未保存到历史记录。</source>
@@ -17049,11 +16993,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>正在保存选中的本人记录，请等待保存结果。</source>
-        <translation>Saving your selected records. Please wait for the result.</translation>
+        <translation>Saving the selected records marked as your own. Please wait for the result.</translation>
     </message>
     <message>
         <source>已导入 %1 条，跳过重复 %2 条；冲突 %3 条，保留本地记录。</source>
-        <translation>Imported %1; skipped %2 duplicates; %3 conflicts kept the local records.</translation>
+        <translation>Imported: %1. Duplicates skipped: %2. Conflicts: %3 (local records kept).</translation>
     </message>
     <message>
         <source>%1：扣除 %2 次，起始次数改为 %3</source>
@@ -17061,11 +17005,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>上次保存结果尚未确认，暂时不能修改内容和勾选。请点「重试确认保存」确认同一批次，避免重复保存。</source>
-        <translation>The last save result isn&apos;t confirmed yet, so content and checks can&apos;t be changed for now. Click “Retry confirming save” to confirm the same batch and avoid saving it twice.</translation>
+        <translation>The last save hasn&apos;t been confirmed yet. You can&apos;t edit the content or change your selection for now. Click “Retry confirming save” to confirm the same batch and avoid saving it twice.</translation>
     </message>
     <message>
         <source>内容已修改，请点「重新校验」。仍可导入的记录会保留原来的勾选。</source>
-        <translation>The content changed. Click “Validate again”; records that can still be imported stay checked.</translation>
+        <translation>The content has changed. Click “Validate again”. Your selection will be preserved for any records still eligible for import.</translation>
     </message>
     <message>
         <source>此来源没有记录可预览。请检查文件内容或列映射。</source>
@@ -17129,11 +17073,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>批量设置只能修改区服、职业、结果和打本心情。</source>
-        <translation>Bulk changes can only set the region, job, result and duty mood.</translation>
+        <translation>Bulk edits are limited to region, job, result and mood.</translation>
     </message>
     <message>
         <source>已导入 %1 条，跳过重复 %2 条；冲突 %3 条，保留本地记录。起始次数已从 %4 改为 %5，扣除已包含的 %6 次通关，避免重复计算。</source>
-        <translation>Imported %1; skipped %2 duplicates; %3 conflicts kept the local records. Starting count changed from %4 to %5, deducting %6 clears already included so nothing is counted twice.</translation>
+        <translation>Imported: %1. Duplicates skipped: %2. Conflicts: %3 (local records kept). The starting count changed from %4 to %5 to avoid double-counting. Previously counted clears deducted: %6.</translation>
     </message>
     <message>
         <source>导随记录导入模板.%1</source>
@@ -17161,7 +17105,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>模板已保存：%1。填写后返回导入记录，核对并勾选本人记录。</source>
-        <translation>Template saved: %1. Fill it in, then return to Import records to review and check your records.</translation>
+        <translation>Template saved: %1. Fill it in, then return to “Import records” to review the entries and select your own records.</translation>
     </message>
     <message>
         <source>请选择可读取的本地 CSV、XLS、XLSX、JSON、数据库或截图文件。</source>
@@ -17225,7 +17169,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>请先重试确认上一批保存结果，再开始新的预览。</source>
-        <translation>Retry confirming the last batch&apos;s save result before starting a new preview.</translation>
+        <translation>Check whether the previous batch was saved before starting a new preview.</translation>
     </message>
     <message>
         <source>请先选择导入来源。</source>
@@ -17406,7 +17350,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>记录已更新，请重新勾选，本批未应用。</source>
-        <translation>Records were updated; check them again. This batch wasn&apos;t applied.</translation>
+        <translation>The records have changed. Select them again. This batch was not applied.</translation>
     </message>
 </context>
 <context>
@@ -17457,7 +17401,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>图片保存位置暂时无法访问，清理任务已保留，之后会重试。</source>
-        <translation>The image location can&apos;t be reached right now; the cleanup is kept and will be retried later.</translation>
+        <translation>The image folder is temporarily unavailable. The cleanup task is queued for another attempt.</translation>
     </message>
     <message>
         <source>图片保存位置不是文件夹，尚未清理。</source>
@@ -17572,7 +17516,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>识别结果超过 8 MiB，已停止。请裁切图片，只保留记录区域后重试。</source>
-        <translation>Recognition output exceeded 8 MiB and stopped. Crop the image to just the records, then try again.</translation>
+        <translation>Recognition stopped because the output exceeded 8 MiB. Crop the image to just the records, then try again.</translation>
     </message>
     <message>
         <source>图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。</source>
@@ -17580,7 +17524,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>识别结果过大，已停止。请裁切图片，只保留记录区域后重试。</source>
-        <translation>Recognition output was too large and stopped. Crop the image to just the records, then try again.</translation>
+        <translation>Recognition stopped because the output was too large. Crop the image to just the records, then try again.</translation>
     </message>
     <message>
         <source>图片识别结果无法读取。%1</source>
@@ -17642,7 +17586,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>保存心得分享图片</source>
-        <translation>Save note share image</translation>
+        <translation>Save note as a shareable image</translation>
     </message>
     <message>
         <source>PNG 图片 (*.png)</source>
@@ -17769,7 +17713,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <name>mr::RunFormValidator</name>
     <message>
         <source>进入方式</source>
-        <translation>Entry</translation>
+        <translation>Entry mode</translation>
     </message>
     <message>
         <source>修正原因</source>
@@ -17793,7 +17737,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>匹配时间不能为空。</source>
-        <translation>Matched-at time can&apos;t be empty.</translation>
+        <translation>Enter a time for “Matched at”.</translation>
     </message>
     <message>
         <source>请按“时:分:秒”填写匹配时间，例如 21:30:00。</source>
@@ -17817,7 +17761,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>时间顺序错误：进本时间早于匹配时间。</source>
-        <translation>Times out of order: entered before matched.</translation>
+        <translation>Times out of order. The entry time is earlier than the match time.</translation>
     </message>
     <message>
         <source>结束时间不能早于进本时间。如果跨了零点，请把结束日期改为第二天。</source>
@@ -17825,7 +17769,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>时间顺序错误：结束时间早于匹配时间。</source>
-        <translation>Times out of order: ended before matched.</translation>
+        <translation>Times out of order. The end time is earlier than the match time.</translation>
     </message>
     <message>
         <source>内容还没有变化，无需保存。</source>
@@ -17923,7 +17867,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>原记录时间不代表实际游戏时间，请在预览中确认它所在的地区或时区。</source>
-        <translation>The original record time isn&apos;t the actual play time; confirm its region or time zone in the preview.</translation>
+        <translation>The original record time may differ from the actual play time. Confirm its region or time zone in the preview.</translation>
     </message>
     <message>
         <source>副本名称未识别完整，请对照原图补充。</source>
@@ -18033,7 +17977,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>可以先备份损坏的文件，再重置此版本的共享校准状态。此操作不会联网。</source>
-        <translation>You can back up the damaged file and reset shared calibration for this version. This works offline.</translation>
+        <translation>You can back up the damaged file, then reset the shared calibration state for this version. This action won’t connect to the internet.</translation>
     </message>
     <message>
         <source>已备份并重置。当前游戏版本只用本机校准。</source>
@@ -18273,19 +18217,19 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>稍后可点「立即检查」重试。也可以向已完成校准的玩家索取校准码，在「其他方式」中手动导入。</source>
-        <translation>Try Check now again later. You can also ask a player who has completed calibration for their code and import it manually under Other ways.</translation>
+        <translation>Click “Check now” to try again later. You can also ask a player who has completed calibration for their code and import it manually under “Other ways”.</translation>
     </message>
     <message>
         <source>想自动查找共享校准，可在设置中开启「游戏更新后获取其他玩家的共享校准」。也可以在「其他方式」中手动导入校准码。</source>
-        <translation>To find shared calibrations automatically, enable Get other players’ shared calibrations after a game update in Settings. You can also import a code manually under Other ways.</translation>
+        <translation>To find shared calibrations automatically, turn on “Get shared calibrations from other players after game updates” in Settings. You can also import a calibration code manually under “Other ways”.</translation>
     </message>
     <message>
         <source>有其他玩家发来的校准码，可以在「其他方式」中手动导入。通过检查后才会使用。</source>
-        <translation>If another player sent you a calibration code, import it manually under Other ways. It will be used only after verification passes.</translation>
+        <translation>If another player sent you a calibration code, import it manually under “Other ways”. It will be used only after verification passes.</translation>
     </message>
     <message>
         <source>这份校准会根据你申请的随机任务和实际进入的副本来记录，记录中的匹配时间使用你申请排队的时间。取消排队不会生成记录。这是目前可用的基础记录方式。同意后，当前游戏版本不会再询问。如果你有其他玩家发来的校准码，也可以在「其他方式」中手动导入校准码。</source>
-        <translation>This calibration records the roulette you queue for and the duty you enter. The match time in each record is the time you joined the queue. Canceling the queue creates no record. This is the basic recording method currently available. Once you agree, you will not be asked again for this game version. If another player sent you a calibration code, you can also import it manually under Other ways.</translation>
+        <translation>This calibration records the roulette you queue for and the duty you enter. The match time in each record is the time you joined the queue. Canceling the queue creates no record. This is the basic recording method currently available. Once you agree, you will not be asked again for this game version. If another player sent you a calibration code, you can also import it manually under “Other ways”.</translation>
     </message>
 </context>
 <context>
@@ -18489,7 +18433,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>有待处理时显示</source>
-        <translation>Shown when needed</translation>
+        <translation>Shown when items are pending</translation>
     </message>
     <message>
         <source>排本次数</source>
@@ -18642,7 +18586,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <name>mr::UpdateController</name>
     <message>
         <source>正在保存联网设置，已停止校验安装包。请在保存后重新点击「立即安装」。</source>
-        <translation>Installer verification stopped while online settings are being saved. Click Install now again after saving.</translation>
+        <translation>Installer verification stopped while online settings are being saved. Once they’re saved, click “Install now” again.</translation>
     </message>
     <message>
         <source>%1 版包含安全修复，强烈建议尽快更新</source>
@@ -18786,7 +18730,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>正在导随（已匹配或已在副本中），现在安装会中断这次记录。请在这次导随结束后再点「立即安装」。</source>
-        <translation>A run is in progress (matched or in a duty); installing now would interrupt its record. Click “Install now” after this run ends.</translation>
+        <translation>A Mentor Roulette run is in progress (matched or already in a duty). Installing now would interrupt recording. Click “Install now” after this run ends.</translation>
     </message>
     <message>
         <source>当前 %1。点「下载安装包」只下载安装包并校验；准备好后，再点「立即安装」启动安装程序。</source>
@@ -18872,7 +18816,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <name>EvidenceOperationError</name>
     <message>
         <source>采证操作失败：</source>
-        <translation>Capture command failed: </translation>
+        <translation>Evidence collection failed: </translation>
     </message>
 </context>
 <context>

@@ -185,7 +185,9 @@ HistoryFilterButton {
                         id: box
                         objectName: choice.modelData.objectName || "multiFilterOption_" + choiceRow.key
                         Layout.fillWidth: true
-                        implicitHeight: 30
+                        implicitHeight: Math.max(30, contentItem.implicitHeight + 6)
+                        topPadding: 3
+                        bottomPadding: 3
                         focusPolicy: Qt.StrongFocus
                         text: choice.modelData.sub ? choice.modelData.label + " · " + choice.modelData.sub
                                                    : choice.modelData.label

@@ -42,8 +42,9 @@ Item {
     // the duty column gives way.
     readonly property int typeColumnWidth: Math.min(110, Math.max(55, Math.ceil(typeMeasure.implicitWidth)))
     // The 中途加入 column: 58 px holds the four CJK characters; the English
-    // header ("Joined late") is wider and takes the room it needs.
+    // header ("Mid-run join") is wider and takes the room it needs.
     readonly property int joinedColumnWidth: Math.max(58, Math.ceil(joinedHeaderMeasure.implicitWidth))
+    readonly property int rateColumnWidth: 58
 
     function typeLabel(row) {
         return Theme.categoryName(row.duty_category) || qsTr("未识别")
@@ -215,6 +216,7 @@ Item {
 
             PageHeader {
                 objectName: "dungeonsHeader"
+                wrapSubtitle: true
                 title: qsTr("副本统计")
                 // Both counters describe the complete statistics snapshot;
                 // the Top-N selector only limits the rows drawn below. A failed
@@ -458,7 +460,7 @@ Item {
                             id: attemptRow
                             objectName: "dungeonAttemptRow" + index
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 32
+                            Layout.preferredHeight: Math.max(32, contentItem.implicitHeight + 8)
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
                             contentItem: RowLayout {
@@ -471,8 +473,7 @@ Item {
                                     textFormat: Text.PlainText
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)
-                                    elide: Text.ElideMiddle
-                                    ElideTip {}
+                                    wrapMode: Text.Wrap
                                 }
 
                                 StatBar {
@@ -532,7 +533,7 @@ Item {
                                 { label: qsTr("类型"), width: page.typeColumnWidth, align: Text.AlignLeft },
                                 { label: qsTr("次数"), width: 36, align: Text.AlignRight },
                                 { label: qsTr("中途加入"), width: page.joinedColumnWidth, align: Text.AlignRight },
-                                { label: qsTr("完成率"), width: 52, align: Text.AlignRight },
+                                { label: qsTr("完成率"), width: page.rateColumnWidth, align: Text.AlignRight },
                                 { label: qsTr("平均耗时"), width: 58, align: Text.AlignRight },
                                 { label: qsTr("最近出现"), width: 68, align: Text.AlignRight }
                             ]
@@ -568,7 +569,7 @@ Item {
                             id: dungeonRow
                             objectName: "dungeonTableRow" + index
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 51
+                            Layout.preferredHeight: Math.max(51, contentItem.implicitHeight + 10)
                             horizontalPadding: 16
                             contentItem: RowLayout {
                                 spacing: 8
@@ -594,8 +595,7 @@ Item {
                                             color: Theme.textPrimary
                                             font.pixelSize: Theme.fs(12)
                                             font.bold: true
-                                            elide: Text.ElideRight
-                                            ElideTip {}
+                                            wrapMode: Text.Wrap
                                         }
 
                                         Text {
@@ -607,8 +607,7 @@ Item {
                                             font.family: Theme.figureFamily
                                             font.weight: Theme.figureWeight(false)
                                             font.features: ({ "tnum": 1 })
-                                            elide: Text.ElideRight
-                                            ElideTip {}
+                                            wrapMode: Text.Wrap
                                         }
                                     }
                                 }
@@ -619,8 +618,7 @@ Item {
                                     textFormat: Text.PlainText
                                     color: Theme.textSecondary
                                     font.pixelSize: Theme.fs(11)
-                                    elide: Text.ElideRight
-                                    ElideTip {}
+                                    wrapMode: Text.Wrap
                                 }
 
                                 Text {
@@ -652,7 +650,7 @@ Item {
                                 }
 
                                 Text {
-                                    Layout.preferredWidth: 52
+                                    Layout.preferredWidth: page.rateColumnWidth
                                     textFormat: Text.PlainText
                                     text: Runtime.fmt.percent(dungeonRow.modelData.completion_rate)
                                     color: Theme.textPrimary

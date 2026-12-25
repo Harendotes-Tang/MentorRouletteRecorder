@@ -977,8 +977,7 @@ Rectangle {
                                         text: Theme.live(Runtime.fmt.fieldLabel(modelData.field || ""))
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.fs(11)
-                                        elide: Text.ElideRight
-                                        ElideTip {}
+                                        wrapMode: Text.Wrap
                                     }
 
                                     Text {
@@ -989,8 +988,7 @@ Rectangle {
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.fs(11)
                                         font.strikeout: true
-                                        elide: Text.ElideRight
-                                        ElideTip {}
+                                        wrapMode: Text.Wrap
                                     }
 
                                     Image {
@@ -1010,8 +1008,7 @@ Rectangle {
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(11)
                                         font.bold: true
-                                        elide: Text.ElideRight
-                                        ElideTip {}
+                                        wrapMode: Text.Wrap
                                     }
                                 }
                             }

@@ -592,7 +592,9 @@ ScrollView {
                     readonly property int cardRows: Math.max(1, Math.ceil(Runtime.app.statCards.length / columns))
                     Layout.fillWidth: true
                     Layout.preferredHeight: cardRows * 96 + (cardRows - 1) * 12
-                    columns: dashboardContent.width >= 1360 && Runtime.app.statCards.length > 8 ? 5 : 4
+                    // At the minimum width four columns cut off combined counts and percentages.
+                    columns: dashboardContent.width < 1000 ? 3
+                             : dashboardContent.width >= 1360 && Runtime.app.statCards.length > 8 ? 5 : 4
                     uniformCellWidths: columns === 5
                     columnSpacing: 12
                     rowSpacing: 12
@@ -619,7 +621,7 @@ ScrollView {
                     objectName: "dashboardCurrentRunCard"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    // The row above has a preferred height, not a fixed one: with a two-line
+                    // The row above has a preferred height, not a fixed one: with a long
                     // notice and the value grid the card needs more than its share, and the
                     // row must grow rather than let the values spill below the border
                     // (owner's report, 2026-10-09).
@@ -630,7 +632,10 @@ ScrollView {
                         Layout.fillWidth: true
                         spacing: 12
 
-                        CardKicker { text: qsTr("当前导随") }
+                        CardKicker {
+                            text: qsTr("当前导随")
+                            maximumLineCount: 3
+                        }
 
                         Tag {
                             // 依据排本申请推断的档案在提交申请时即进入该状态，而非队伍
@@ -702,18 +707,12 @@ ScrollView {
                         text: Runtime.app.maintainerToolsVisible ? Runtime.app.captureModeStatusText : Runtime.app.recording.message
                         color: Runtime.app.recording.attention ? Theme.orangeText : Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
-                        wrapMode: Text.WordWrap
-                        // The card sits in a fixed-height row: a long status (patch-day
-                        // calibration) may take two lines, but must never push the grid
-                        // below into the labels.
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        ElideTip {}
+                        wrapMode: Text.Wrap
                     }
 
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: 6
+                        columns: Runtime.app.currentRun.run && width < 720 ? 3 : 6
                         columnSpacing: 16
                         rowSpacing: 4
 
@@ -723,10 +722,7 @@ ScrollView {
                             // again (review 2026-12-16). Each cell reads its own value.
                             model: [
                                 { key: "matched", label: qsTr("匹配时间") },
-                                // The only value that may be shortened: a narrow window
-                                // (or a longer translation) elides the duty name, never
-                                // a time or the confidence.
-                                { key: "duty", label: qsTr("当前副本"), shrinks: true },
+                                { key: "duty", label: qsTr("当前副本") },
                                 // Always shown: a run whose job the software has not read yet says so,
                                 // instead of the column disappearing and reappearing.
                                 { key: "job", label: qsTr("当前职业"), kind: "job" },
@@ -759,7 +755,7 @@ ScrollView {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    Layout.minimumWidth: runCell.modelData.shrinks === true ? 0 : implicitWidth
+                                    Layout.minimumWidth: runCell.modelData.key === "duty" ? 0 : implicitWidth
                                     visible: !parent.isJob
                                     text: runCell.value
                                     textFormat: Text.PlainText
@@ -768,8 +764,7 @@ ScrollView {
                                     font.bold: true
                                     // 已进行 ticks every second: equal-width digits keep the row still.
                                     font.features: ({ "tnum": 1 })
-                                    elide: Text.ElideRight
-                                    ElideTip {}
+                                    wrapMode: Text.Wrap
                                 }
 
                                 RowLayout {
@@ -824,7 +819,7 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 16
 
-                    CardKicker { id: trendKicker; text: qsTr("完成趋势") }
+                    CardKicker { id: trendKicker; text: qsTr("完成趋势"); maximumLineCount: 2 }
 
                     RollingNumber {
                         objectName: "dashboardCompletedLast7Days"

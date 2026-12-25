@@ -84,7 +84,8 @@ Rectangle {
                 readonly property alias caretItem: caret
                 width: nav.width - nav.leftMargin - nav.rightMargin
                 height: entry.kind === "head" ? 36 : entry.kind === "none" ? 48
-                      : isItem && entry.sub ? 44 : isItem && entry.level === 2 ? 28 : 30
+                      : Math.max(isItem && entry.sub ? 44 : isItem && entry.level === 2 ? 28 : 30,
+                                   scopeLabels.implicitHeight + 6)
 
                 Text {
                     renderType: Theme.bodyRenderType
@@ -108,10 +109,9 @@ Rectangle {
                     padding: 0
                     focusPolicy: Qt.StrongFocus
                     Accessible.name: (line.entry.label || "") + (line.isItem && line.entry.sub ? " " + line.entry.sub : "")
-                    // A name the rail cuts short (a long duty name in English) is shown whole on hover.
                     AppToolTip {
-                        visible: pick.hovered && (!!line.entry.tip || scopeName.truncated)
-                        text: line.entry.tip || line.entry.label || ""
+                        visible: pick.hovered && !!line.entry.tip
+                        text: line.entry.tip || ""
                     }
                     onClicked: {
                         rail.keepFocus(line.entryKey, "pick", pick)
@@ -164,6 +164,7 @@ Rectangle {
                             sourceSize: Qt.size(28, 28)
                         }
                         ColumnLayout {
+                            id: scopeLabels
                             Layout.fillWidth: true
                             Layout.leftMargin: line.isItem && !line.entry.icon ? 24 : 0
                             spacing: 0
@@ -173,7 +174,7 @@ Rectangle {
                                 renderType: Theme.bodyRenderType
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
-                                elide: Text.ElideRight
+                                wrapMode: Text.Wrap
                                 text: line.entry.label || ""
                                 color: !pick.enabled ? Theme.textMuted
                                        : line.isItem && line.entry.count === 0 && !line.entry.on
@@ -186,8 +187,7 @@ Rectangle {
                                 visible: line.isItem && !!line.entry.sub
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                ElideTip {}
+                                wrapMode: Text.Wrap
                                 text: line.isItem ? line.entry.sub : ""
                                 color: pick.enabled ? Theme.textSecondary : Theme.textMuted
                                 font.pixelSize: Theme.fs(11)
@@ -235,9 +235,6 @@ Rectangle {
                     renderType: Theme.bodyRenderType
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    maximumLineCount: 3
-                    elide: Text.ElideRight
-                    ElideTip {}
                     textFormat: Text.PlainText
                     text: rail.store.refreshing ? qsTr("正在刷新…")
                         : rail.store.online ? (rail.store.libraryStatus && rail.store.libraryStatus !== "ready"

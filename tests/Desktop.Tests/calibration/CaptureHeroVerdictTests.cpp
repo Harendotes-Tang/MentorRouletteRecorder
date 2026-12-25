@@ -195,15 +195,15 @@ private slots:
         // The other interface languages (review RV4-1): only a sentence that is
         // nothing but the pointer goes; one that also says what to do stays whole.
         const QString en = QStringLiteral("en");
-        const QString enNoPackets = QString::fromUtf8("No game traffic has arrived on the current listening paths. In “Capture diagnostics”, click “Check adapters again” to check the network paths again; if reading still cannot resume, export a diagnostic report.");
+        const QString enNoPackets = QString::fromUtf8("No game traffic has been received on the monitored network paths. Click “Check adapters again” in “Diagnostics” to rescan the network paths. If the app still can't read game data, export a diagnostic report.");
         QTest::newRow("en no_packets") << en << enNoPackets << enNoPackets;
-        QTest::newRow("en closing") << en << QString::fromUtf8("Automatic recording is unavailable for now. The adapter cannot be opened. See “Capture diagnostics”.")
+        QTest::newRow("en closing") << en << QString::fromUtf8("Automatic recording is unavailable for now. The adapter cannot be opened. See “Diagnostics”.")
                                     << QStringLiteral("Automatic recording is unavailable for now. The adapter cannot be opened.");
-        QTest::newRow("en instructions") << en << QString::fromUtf8("Automatic network path discovery could not restore reading. See the instructions in “Capture diagnostics”.")
-                                         << QStringLiteral("Automatic network path discovery could not restore reading.");
-        const QString enThen = QString::fromUtf8("Can't find where the game is installed, so its version can't be confirmed and automatic recording is unavailable for now. Make sure the game is running, then see “Capture diagnostics”.");
+        QTest::newRow("en instructions") << en << QString::fromUtf8("The app still can't read game data after searching for a network path automatically. See the instructions in “Diagnostics”.")
+                                         << QStringLiteral("The app still can't read game data after searching for a network path automatically.");
+        const QString enThen = QString::fromUtf8("Can't find where the game is installed, so its version can't be confirmed and automatic recording is unavailable for now. Make sure the game is running, then see “Diagnostics”.");
         QTest::newRow("en then") << en << enThen << enThen;
-        const QString enMeanwhile = QString::fromUtf8("There's no support file for this game version yet, so automatic recording is unavailable for now. See “Capture diagnostics”; meanwhile you can record manually.");
+        const QString enMeanwhile = QString::fromUtf8("There's no support file for this game version yet, so automatic recording is unavailable for now. See “Diagnostics”; meanwhile you can record manually.");
         QTest::newRow("en meanwhile") << en << enMeanwhile << enMeanwhile;
         const QString ja = QStringLiteral("ja");
         QTest::newRow("ja closing") << ja << QString::fromUtf8("現在は自動記録できません。アダプターを開けません。 「キャプチャ診断」を確認してください。")

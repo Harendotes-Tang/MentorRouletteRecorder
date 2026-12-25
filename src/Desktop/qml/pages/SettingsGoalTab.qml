@@ -300,8 +300,9 @@ ColumnLayout {
             label: qsTr("成就区服")
             description: qsTr("各区服的目标、起始次数和累计进度分别保存。")
             RecordRegionSelector {
+                fitOptions: true
                 objectName: "achievementRegionSelector"
-                Layout.preferredWidth: 170
+                Layout.preferredWidth: Math.max(170, implicitWidth)
                 includeAll: false
                 selection: Runtime.app.baselineRegion
                 enabled: !Runtime.app.baselineSaving
@@ -322,7 +323,7 @@ ColumnLayout {
             controlSpacing: 8
             CharacterSelector {
                 objectName: "achievementCharacterSelector"
-                Layout.preferredWidth: 170
+                Layout.preferredWidth: Math.min(290, Math.max(170, implicitWidth))
                 visible: tab.severalCharacters
                 region: Runtime.app.baselineRegion
                 selection: tab.editedCharacterId

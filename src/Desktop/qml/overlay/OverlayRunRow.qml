@@ -52,8 +52,7 @@ RowLayout {
         Layout.minimumWidth: 0
         text: root.name
         textFormat: Text.PlainText
-        elide: Text.ElideRight
-        ElideTip { floating: true }
+        wrapMode: Text.Wrap
         color: root.status === "matched" ? Theme.textSecondary : Theme.textPrimary
         font.pixelSize: Theme.fs(root.nameSize)
         font.weight: root.status === "matched" ? Font.DemiBold : Font.Bold

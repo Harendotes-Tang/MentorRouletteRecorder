@@ -189,7 +189,7 @@ Item {
             visible: root.ov.inRun
             Layout.fillWidth: true
             Layout.topMargin: 6
-            Layout.preferredHeight: 28
+            Layout.minimumHeight: 28
             Layout.rightMargin: 4
             spacing: 6
 

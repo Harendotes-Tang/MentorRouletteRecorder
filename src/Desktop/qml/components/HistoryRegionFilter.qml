@@ -54,7 +54,7 @@ HistoryFilterButton {
         Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 5; implicitHeight: 1; color: Theme.neutral300 }
         RowLayout {
             Layout.fillWidth: true
-            Text { renderType: Theme.bodyRenderType; Layout.fillWidth: true; text: qsTr("未适配区服可协助采证"); color: Theme.textMuted; font.pixelSize: Theme.fs(11) }
+            Text { renderType: Theme.bodyRenderType; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("未适配区服可协助采证"); color: Theme.textMuted; font.pixelSize: Theme.fs(11) }
             AppButton {
                 objectName: "historyRegionHelp"
                 text: qsTr("帮助适配")

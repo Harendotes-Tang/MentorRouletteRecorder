@@ -9,9 +9,10 @@ Rectangle {
     property string text: ""
     property string variant: "neutral"
 
-    implicitHeight: Theme.eorzea ? 22 : 18
+    property bool wrapText: false
+    implicitHeight: Math.max(Theme.eorzea ? 22 : 18, wrapText ? label.implicitHeight + 4 : 0)
     implicitWidth: label.implicitWidth + 16
-    /// A column or row narrower than the label: the tag stops here and the label is cut.
+    /// A column or row narrower than the label: bound the label to the available space.
     property real maxWidth: 0
     width: root.maxWidth > 0 ? Math.min(root.implicitWidth, root.maxWidth) : root.implicitWidth
     radius: Theme.eorzea ? Theme.radiusS : height / 2
@@ -24,7 +25,9 @@ Rectangle {
         textFormat: Text.PlainText
         anchors.centerIn: parent
         width: Math.min(implicitWidth, Math.max(0, root.width - 16))
-        elide: Text.ElideRight
+        wrapMode: root.wrapText ? Text.Wrap : Text.NoWrap
+        horizontalAlignment: Text.AlignHCenter
+        elide: root.wrapText ? Text.ElideNone : Text.ElideRight
         ElideTip {}
         text: root.text
         color: Theme.tagForeground(root.variant)

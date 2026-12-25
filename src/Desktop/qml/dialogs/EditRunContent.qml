@@ -95,7 +95,8 @@ ColumnLayout {
                         objectName: "wizardStep_" + modelData.n
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        implicitHeight: 40
+                        implicitHeight: Math.max(40, stepContent.implicitHeight + 8)
+                        Layout.fillHeight: true
 
                         // The step number and sliding rule carry the selection.
                         color: hovered ? Theme.fill : "transparent"
@@ -115,10 +116,13 @@ ColumnLayout {
                             color: Theme.border
                         }
 
-                        RowLayout {
+                        GridLayout {
+                            id: stepContent
                             anchors.fill: parent
                             anchors.bottomMargin: 4
-                            spacing: 8
+                            columns: 2
+                            columnSpacing: 8
+                            rowSpacing: 2
 
                             Rectangle {
                                 implicitWidth: 20
@@ -140,6 +144,8 @@ ColumnLayout {
 
                             Text {
                                 textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
                                 text: stepSegment.modelData.label
                                 color: stepSegment.active ? Theme.textPrimary : Theme.textSecondary
                                 font.pixelSize: Theme.fs(13)
@@ -148,13 +154,12 @@ ColumnLayout {
 
                             Text {
                                 Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignRight
+                                Layout.columnSpan: 2
                                 text: stepSegment.modelData.value
                                 textFormat: Text.PlainText
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fs(11)
-                                elide: Text.ElideRight
-                                ElideTip {}
+                                wrapMode: Text.Wrap
                             }
                         }
 

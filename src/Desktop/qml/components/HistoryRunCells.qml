@@ -21,6 +21,27 @@ Item {
     readonly property alias reflectionToggle: reflectionToggle
     signal reflectionToggled(bool expanded)
 
+    // Measure the wrapped contents, not the cells anchored to this row.
+    // The marks and disclosure share a column and stack vertically.
+    implicitHeight: {
+        let tallest = 0
+        for (const cell of children) {
+            if (!(cell instanceof HistoryCell) || cell.width <= 0)
+                continue
+            let needed = 0
+            for (const item of cell.children) {
+                // Effective visibility also changes when the page is hidden.
+                // Only these two children have conditional content in a shown column.
+                if ((item === marksText && !marksText.text.length)
+                        || (item === reflectionToggle && !(cells.interactive && cells.hasReflection)))
+                    continue
+                needed += item.implicitHeight
+            }
+            tallest = Math.max(tallest, needed)
+        }
+        return Math.max(host.rowHeight, Math.ceil(tallest) + 6)
+    }
+
     RunSelectionBox {
         objectName: "historyRunCheck_" + cells.run.run_id
         visible: cells.interactive
@@ -45,10 +66,7 @@ Item {
             text: cells.host.dateLabel(cells.run)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            // Figures elide rather than spill into the
-            // next column when a column is narrowed.
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(12)
             font.weight: Theme.figureWeight(true)
@@ -66,8 +84,7 @@ Item {
             text: Runtime.fmt.localTime(cells.run.entered_at_utc)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(12)
             font.family: Theme.figureFamily
@@ -85,8 +102,7 @@ Item {
             text: Runtime.fmt.localTime(cells.run.ended_at_utc)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(12)
             font.family: Theme.figureFamily
@@ -117,8 +133,7 @@ Item {
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(12)
                     font.bold: true
-                    elide: Text.ElideRight
-                    ElideTip {}
+                    wrapMode: Text.Wrap
                 }
                 Text {
                     Layout.fillWidth: true
@@ -132,8 +147,7 @@ Item {
                     font.family: Theme.figureFamily
                     font.weight: Theme.figureWeight(false)
                     font.features: ({ "tnum": 1 })
-                    elide: Text.ElideRight
-                    ElideTip {}
+                    wrapMode: Text.Wrap
                 }
             }
         }
@@ -151,8 +165,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
         }
     }
 
@@ -179,12 +192,13 @@ Item {
 
             JobIcon { jobId: cells.run.job_id; size: 22 }
             Text {
-                Layout.maximumWidth: Math.max(0, jobCell.width - 22 - 7)
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: Theme.jobName(cells.run) || qsTr("未知")
                 textFormat: Text.PlainText
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(12)
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
             }
         }
     }
@@ -196,6 +210,7 @@ Item {
         Tag {
             anchors.centerIn: parent
             maxWidth: parent.width
+            wrapText: true
             text: Theme.live(Runtime.fmt.runResultLabel(cells.run))
             variant: Runtime.fmt.runInProgress(cells.run)
                      ? "outline" : Runtime.fmt.resultTagVariant(cells.run.result || "UNKNOWN")
@@ -212,8 +227,7 @@ Item {
             text: Runtime.fmt.duration(cells.run.duration_ms)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(12)
             font.family: Theme.figureFamily
@@ -233,8 +247,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
         }
     }
     HistoryCell {
@@ -250,8 +263,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             color: cells.run.profile_id === null ? Theme.orangeText : Theme.textSecondary
             font.pixelSize: Theme.fs(12)
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
         }
     }
     HistoryCell {
@@ -272,7 +284,7 @@ Item {
             text: marks.map(function(mark) { return mark.label }).join(" · ")
             color: Theme.orangeText
             font.pixelSize: Theme.fs(11)
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
             HoverHandler { id: marksHover }
             AppToolTip {
                 objectName: "historyMarksTip"
@@ -292,6 +304,8 @@ Item {
             width: Math.min(parent.width, implicitWidth)
             height: implicitHeight
             compact: true
+            wrapLabel: true
+            implicitHeight: Math.max(24, contentItem.implicitHeight + 4)
             variant: "ghost"
             checkable: true
             checked: cells.reflectionExpanded

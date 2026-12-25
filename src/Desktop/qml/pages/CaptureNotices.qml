@@ -619,6 +619,7 @@ ColumnLayout {
                 HeadingLabel {
                     Layout.fillWidth: true
                     text: qsTr("恢复上一份本机校准？")
+                    wrapMode: Text.Wrap
                     font.pixelSize: Theme.dialogTitleSize(20)
                 }
 

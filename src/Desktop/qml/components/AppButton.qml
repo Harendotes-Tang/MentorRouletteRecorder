@@ -72,6 +72,7 @@ Button {
     // result popup's answers use these.
     property string overlayIcon: ""
     property bool iconAfterText: false
+    property bool wrapLabel: false
     // A second Lucide icon after the label, for a button that also has a leading one: the
     // external-link mark of a link with its own icon, or a menu button's chevron.
     property string trailingIconName: ""
@@ -399,7 +400,8 @@ Button {
             font.pixelSize: Theme.fs(control.compact ? 11 : 13)
             font.weight: Theme.eorzea ? Font.Bold : (control.primary ? Font.DemiBold : Font.Normal)
             font.letterSpacing: Theme.eorzea ? 0.3 : 0
-            elide: Text.ElideRight
+            wrapMode: control.wrapLabel ? Text.Wrap : Text.NoWrap
+            elide: control.wrapLabel ? Text.ElideNone : Text.ElideRight
             // A label a narrow row cut short is readable in full; a figure in it keeps its width.
             ElideTip { active: control.tip.length === 0 }
             font.features: ({ "tnum": 1 })

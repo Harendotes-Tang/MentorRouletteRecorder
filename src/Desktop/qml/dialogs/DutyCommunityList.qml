@@ -175,7 +175,7 @@ ColumnLayout {
     component GroupHead: Button {
         id: head
         property var entry: ({})
-        implicitHeight: 30
+        implicitHeight: Math.max(30, contentItem.implicitHeight + 8)
         padding: 0
         focusPolicy: Qt.StrongFocus
         Accessible.name: (entry.label || "") + " " + pane.store.kindCounts(entry.reminders || 0, entry.macros || 0)
@@ -204,8 +204,7 @@ ColumnLayout {
                 renderType: Theme.bodyRenderType
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                elide: Text.ElideRight
-                ElideTip {}
+                wrapMode: Text.Wrap
                 text: head.entry.label || ""
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(12)
@@ -320,7 +319,7 @@ ColumnLayout {
                     easingCurve: Theme.curveStandard
                 }
                 width: listing.width
-                height: entry.kind === "head" ? 30 + (index > 0 ? 4 : 0)
+                height: entry.kind === "head" ? groupHead.implicitHeight + (index > 0 ? 4 : 0)
                       : isRow ? card.implicitHeight + (pane.store.dense ? 0 : 2) + (index === 0 ? 6 : 0)
                       : tail.implicitHeight + 8
 
@@ -387,13 +386,10 @@ ColumnLayout {
                                     id: rowTitle
                                     objectName: "dutyCommunityRowTitle"
                                     readonly property string headline: pane.headline(card.item)
-                                    ElideTip { full: rowTitle.headline }
                                     renderType: Theme.bodyRenderType
                                     Layout.fillWidth: true
                                     textFormat: Text.StyledText
-                                    elide: Text.ElideRight
-                                    // No status icons on this one line: Qt places a StyledText image
-                                    // wrongly once the line is cut with an ellipsis.
+                                    wrapMode: Text.Wrap
                                     text: Scope.highlight(headline, pane.store.term, pane.hitColor) // markup: escaped player text + our search highlight (Scope.highlight)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
@@ -413,11 +409,10 @@ ColumnLayout {
                                 id: rowSub
                                 objectName: "dutyCommunityRowSub"
                                 readonly property var parts: line.isRow ? pane.sublineParts(line.entry) : []
-                                ElideTip { full: rowSub.parts.join(" · ") }
                                 renderType: Theme.bodyRenderType
                                 Layout.fillWidth: true
                                 textFormat: Text.StyledText
-                                elide: Text.ElideRight
+                                wrapMode: Text.Wrap
                                 text: parts.map(part => Scope.highlight(part, pane.store.term, pane.hitColor)).join(" · ") // markup: each piece escaped by Scope.highlight
                                 visible: text.length > 0
                                 color: Theme.textSecondary
@@ -513,8 +508,7 @@ ColumnLayout {
                     Text {
                         renderType: Theme.bodyRenderType
                         Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        ElideTip {}
+                        wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: line.entry.kind === "more" ? (line.entry.go ? "" : qsTr("还有 %1 项").arg(pane.count(line.entry.rest)))
                             : line.entry.kind === "hint" ? qsTr("另有 %Ln 项是其它区服或语言的", "", pane.store.hiddenByPlace)

@@ -14,72 +14,76 @@ RowLayout {
 
     function focusSearch() { search.forceActiveFocus(); search.selectAll() }
 
-    StyledTextField {
-        id: search
-        objectName: "dutyCommunitySearch"
+    // Leave the local actions reachable when translated selections grow.
+    Flow {
+        id: filters
         Layout.fillWidth: true
-        Layout.minimumWidth: 180
-        Layout.maximumWidth: 400
-        searchField: true
-        placeholderText: qsTr("搜索标题、正文、副本或作者")
-        Accessible.name: placeholderText
-        text: bar.store.query
-        onTextEdited: bar.store.query = text
-    }
-    MultiFilterButton {
-        objectName: "dutyCommunityTypeFilter"
-        iconName: "clipboard-copy"
-        title: qsTr("类型")
-        options: bar.store.typeOptions
-        selection: bar.store.typeFilter
-        onSelectionEdited: value => bar.store.setFilter("type", value)
-    }
-    MultiFilterButton {
-        objectName: "dutyCommunityJobFilter"
-        iconName: "users"
-        title: qsTr("职业")
-        options: bar.store.jobOptions
-        selection: bar.store.jobFilter
-        searchable: true
-        searchPlaceholder: qsTr("搜索职业名称或缩写")
-        emptyText: qsTr("没有匹配的职业")
-        onSelectionEdited: value => bar.store.setFilter("job", value)
-    }
-    MultiFilterButton {
-        id: regionChooser
-        objectName: "dutyCommunityRegionFilter"
-        iconName: "globe"
-        title: qsTr("区服")
-        options: bar.store.regionOptions
-        selection: bar.store.regionFilter
-        AppToolTip {
-            visible: regionChooser.hovered && bar.store.preset && bar.store.regionFilter.length > 0
-            text: qsTr("共享库先只显示你的区服和界面语言的内容，在这里取消勾选就能看到其他的")
+        Layout.minimumWidth: 0
+        spacing: bar.spacing
+        StyledTextField {
+            id: search
+            objectName: "dutyCommunitySearch"
+            width: Math.min(filters.width, 320)
+            searchField: true
+            placeholderText: qsTr("搜索标题、正文、副本或作者")
+            Accessible.name: placeholderText
+            text: bar.store.query
+            onTextEdited: bar.store.query = text
         }
-        onSelectionEdited: value => bar.store.setFilter("region", value)
-    }
-    MultiFilterButton {
-        id: languageChooser
-        objectName: "dutyCommunityLanguageFilter"
-        iconName: "languages"
-        title: qsTr("语言")
-        options: bar.store.languageOptions
-        selection: bar.store.languageFilter
-        AppToolTip {
-            visible: languageChooser.hovered && bar.store.preset && bar.store.languageFilter.length > 0
-            text: qsTr("共享库先只显示你的区服和界面语言的内容，在这里取消勾选就能看到其他的")
+        MultiFilterButton {
+            objectName: "dutyCommunityTypeFilter"
+            iconName: "clipboard-copy"
+            title: qsTr("类型")
+            options: bar.store.typeOptions
+            selection: bar.store.typeFilter
+            onSelectionEdited: value => bar.store.setFilter("type", value)
         }
-        onSelectionEdited: value => bar.store.setFilter("language", value)
+        MultiFilterButton {
+            objectName: "dutyCommunityJobFilter"
+            iconName: "users"
+            title: qsTr("职业")
+            options: bar.store.jobOptions
+            selection: bar.store.jobFilter
+            searchable: true
+            searchPlaceholder: qsTr("搜索职业名称或缩写")
+            emptyText: qsTr("没有匹配的职业")
+            onSelectionEdited: value => bar.store.setFilter("job", value)
+        }
+        MultiFilterButton {
+            id: regionChooser
+            objectName: "dutyCommunityRegionFilter"
+            iconName: "globe"
+            title: qsTr("区服")
+            options: bar.store.regionOptions
+            selection: bar.store.regionFilter
+            AppToolTip {
+                visible: regionChooser.hovered && bar.store.preset && bar.store.regionFilter.length > 0
+                text: qsTr("共享库先只显示你的区服和界面语言的内容，在这里取消勾选就能看到其他的")
+            }
+            onSelectionEdited: value => bar.store.setFilter("region", value)
+        }
+        MultiFilterButton {
+            id: languageChooser
+            objectName: "dutyCommunityLanguageFilter"
+            iconName: "languages"
+            title: qsTr("语言")
+            options: bar.store.languageOptions
+            selection: bar.store.languageFilter
+            AppToolTip {
+                visible: languageChooser.hovered && bar.store.preset && bar.store.languageFilter.length > 0
+                text: qsTr("共享库先只显示你的区服和界面语言的内容，在这里取消勾选就能看到其他的")
+            }
+            onSelectionEdited: value => bar.store.setFilter("language", value)
+        }
+        AppButton {
+            objectName: "dutyCommunityResetFilters"
+            visible: bar.store.resettable
+            variant: "ghost"
+            iconName: "filter-x"
+            text: qsTr("清除筛选")
+            onClicked: bar.store.resetFilters()
+        }
     }
-    AppButton {
-        objectName: "dutyCommunityResetFilters"
-        visible: bar.store.resettable
-        variant: "ghost"
-        iconName: "filter-x"
-        text: qsTr("清除筛选")
-        onClicked: bar.store.resetFilters()
-    }
-    Item { Layout.fillWidth: true }
 
     ActionMenuButton {
         objectName: "dutyCommunityImportMenu"

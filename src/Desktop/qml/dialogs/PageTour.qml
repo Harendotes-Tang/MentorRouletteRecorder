@@ -115,7 +115,11 @@ Popup {
             id: panel
             objectName: "tourPanel"
             opaque: true
-            width: Math.max(432, actions.implicitWidth + 40)
+            // Size the chooser to the longest translated hint before laying out
+            // the seven rows. Walkthrough steps keep their compact action width.
+            width: tour.choosing
+                ? Math.min(stage.width - 2 * gap, Math.max(432, pageList.implicitWidth + 40))
+                : Math.max(432, actions.implicitWidth + 40)
             height: body.implicitHeight + 40
             readonly property int gap: 16
             readonly property bool rightFits: frame.x + frame.width + width + 2 * gap <= stage.width
@@ -225,6 +229,7 @@ Popup {
                     wrapMode: Text.Wrap
                 }
                 ColumnLayout {
+                    id: pageList
                     visible: tour.choosing
                     Layout.fillWidth: true
                     Layout.topMargin: 10
@@ -277,6 +282,7 @@ Popup {
         required property var modelData
         objectName: "tourPage_" + modelData.index
         Layout.fillWidth: true
+        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
         implicitHeight: Math.max(56, contentItem.implicitHeight + 14)
         horizontalPadding: 12
         text: modelData.label

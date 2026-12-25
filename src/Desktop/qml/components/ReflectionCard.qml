@@ -67,8 +67,7 @@ InsetBox {
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(12)
                 font.bold: true
-                elide: Text.ElideRight
-                ElideTip {}
+                wrapMode: Text.Wrap
             }
 
             Tag {

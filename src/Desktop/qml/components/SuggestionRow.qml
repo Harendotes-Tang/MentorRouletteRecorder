@@ -10,13 +10,13 @@ ItemDelegate {
     required property SuggestionPopup panel
     required property var delayForRow
     property bool animateEntry: true
-    property int elideMode: Text.ElideRight
+    readonly property real fullHeight: Math.max(panel.rowHeight, label.implicitHeight + 6)
     signal pruneRequested()
     font.pixelSize: Theme.fs(13)
     // 0 = closed, 1 = open; the text rises into the row as it opens.
     property real openness: 0
     property real rise: 1
-    height: hint.panel.rowHeight * openness
+    height: fullHeight * openness
     visible: openness > 0
     clip: true
     topPadding: 0
@@ -59,17 +59,17 @@ ItemDelegate {
     }
     contentItem: Item {
         Text {
+            id: label
             renderType: Theme.bodyRenderType
             width: parent.width
-            height: hint.panel.rowHeight
+            height: hint.fullHeight
             y: hint.panel.rowHeight * 0.6 * hint.rise
             text: hint.text
             textFormat: Text.PlainText
             color: Theme.textPrimary
             font: hint.font
             verticalAlignment: Text.AlignVCenter
-            elide: hint.elideMode
-            ElideTip {}
+            wrapMode: Text.Wrap
         }
     }
 }

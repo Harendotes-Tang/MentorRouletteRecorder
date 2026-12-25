@@ -39,8 +39,7 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
-                elide: Text.ElideRight
-                ElideTip {}
+                wrapMode: Text.Wrap
             }
 
             SettingsUpdateActions {
@@ -178,8 +177,7 @@ ColumnLayout {
                 // audit 2026-12-06, S3-1).
                 color: Theme.eorzea ? Theme.textMuted : Theme.textSecondary
                 font.pixelSize: Theme.fs(11)
-                elide: Text.ElideRight
-                ElideTip {}
+                wrapMode: Text.Wrap
             }
             Text {
                 Layout.fillWidth: true

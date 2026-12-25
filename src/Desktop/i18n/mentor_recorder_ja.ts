@@ -17,7 +17,7 @@
     </message>
     <message>
         <source>开始记录前，你已完成多少次导随？</source>
-        <translation>記録を始める前に、メンタールーレットを何回達成していますか？</translation>
+        <translation>記録を始める前に、メンタールーレットを何回クリアしましたか？</translation>
     </message>
     <message>
         <source>按区服填写使用本软件前已完成的导随次数。已有数据可保留或调整。</source>
@@ -247,7 +247,7 @@
     </message>
     <message>
         <source>现在根据你申请的随机任务和实际进入的副本来记录。想帮助完善校准，可以自己申请并完成两种不同的随机任务。有新的内容需要核对时，会再提醒你。</source>
-        <translation>現在は申請したルーレットと実際に突入したコンテンツをもとに記録します。校正の改善に協力したい場合は、種類の違うルーレットを2つ申請してクリアしてください。新たに確認が必要な内容があれば、またお知らせします。</translation>
+        <translation>現在は申請したルーレットと実際に突入したコンテンツをもとに記録します。校正の改善に協力したい場合は、種類の違うルーレットを2つ、自分で申請してクリアしてください。新たに確認が必要な内容があれば、またお知らせします。</translation>
     </message>
     <message>
         <source>请先阅读「共享校准」中的说明，再点「同意，开始记录」。也可以在「其他方式」中选择「改为本机校准」，照常游戏来完成校准。</source>
@@ -259,11 +259,11 @@
     </message>
     <message>
         <source>在「本机校准」中点「核对并启用」，检查软件识别的排本和进出副本时间。核对前仍会照常记录。</source>
-        <translation>「この PC での校正」で「確認して有効化」を押し、アプリが識別した申請とコンテンツへの出入りの時刻を確認してください。確認するまでも記録は通常どおり行います。</translation>
+        <translation>「この PC での校正」で「確認して有効化」を押し、アプリが識別した申請とコンテンツへの突入・退出の時刻を確認してください。確認前も通常どおり記録を続けます。</translation>
     </message>
     <message>
         <source>在「本机校准」中点「核对并启用」，检查软件识别的排本和进出副本时间。全部核对后才能开始自动记录。</source>
-        <translation>「この PC での校正」で「確認して有効化」を押し、アプリが識別した申請とコンテンツへの出入りの時刻を確認してください。すべて確認すると自動記録を始められます。</translation>
+        <translation>「この PC での校正」で「確認して有効化」を押し、アプリが識別した申請とコンテンツへの突入・退出の時刻を確認してください。すべて確認すると自動記録を始められます。</translation>
     </message>
     <message>
         <source>请按「本机校准」中的「下一步」提示处理。</source>
@@ -279,11 +279,11 @@
     </message>
     <message>
         <source>等待游戏数据以开始校准</source>
-        <translation>校正を始めるため、ゲームデータを待機中</translation>
+        <translation>校正を始めるため、ゲームデータの受信待ち</translation>
     </message>
     <message>
         <source>正在等待接收游戏数据。开始校准后会显示下一步，校准完成前暂时不能自动记录。</source>
-        <translation>ゲームデータを待機中です。校正が始まると次の手順が表示されます。校正が完了するまで自動記録はできません。</translation>
+        <translation>ゲームデータの受信を待っています。校正が始まると次の操作が表示されます。校正が完了するまで自動記録はできません。</translation>
     </message>
 </context>
 <context>
@@ -294,7 +294,7 @@
     </message>
     <message>
         <source>满级迷宫</source>
-        <translation>レベルキャップ</translation>
+        <translation>レベルキャップダンジョン</translation>
     </message>
     <message>
         <source>拾级迷宫</source>
@@ -318,11 +318,11 @@
     </message>
     <message>
         <source>团队任务</source>
-        <translation>ノーマルレイド</translation>
+        <translation>アライアンスレイド</translation>
     </message>
     <message>
         <source>大型任务</source>
-        <translation>アライアンスレイド</translation>
+        <translation>ノーマルレイド</translation>
     </message>
     <message>
         <source>指导者任务</source>
@@ -393,7 +393,7 @@
     </message>
     <message>
         <source>下方是将公开的完整 JSON。仅包含区服、版本、随机编号及判据或报文元数据，不含原始报文、角色、IP、设备标识和精确游戏时间线。</source>
-        <translation>下は公開される JSON の全文です。リージョン、バージョン、ルーレット番号、判定基準またはパケットのメタデータだけを含み、生のパケット、キャラクター、IP、デバイス識別子、正確なプレイのタイムラインは含みません。</translation>
+        <translation>以下は公開される JSON の全文です。リージョン、バージョン、ランダムに生成された ID、判定基準またはパケットのメタデータだけを含み、生のパケット、キャラクター情報、IP アドレス、デバイス識別子、正確なプレイのタイムラインは含みません。</translation>
     </message>
     <message>
         <source>提交后，你的 GitHub 账号、Issue 时间和摘要会公开，编辑或删除也可能留下历史及副本。预览和取消不会上传、复制或打开浏览器。</source>
@@ -413,7 +413,7 @@
     </message>
     <message>
         <source>正在读取本机摘要…</source>
-        <translation>この PC の概要を読み込み中…</translation>
+        <translation>この PC に保存された証拠の概要を読み込み中…</translation>
     </message>
     <message>
         <source>完整公开证据 JSON</source>
@@ -524,7 +524,7 @@
     </message>
     <message>
         <source>候选报文：这个时刻是弹窗、点了进入、还是别的（比如刚打完本）？请写在备注里。</source>
-        <translation>候補パケット：この時刻は突入確認の表示、突入を押した、それ以外（クリア直後など）のどれですか？備考に書いてください。</translation>
+        <translation>候補パケット：この時刻に突入確認が表示されましたか？「突入」を押しましたか？それとも別の状況（クリア直後など）でしたか？備考に書いてください。</translation>
     </message>
     <message>
         <source>推断：确认进入之后的第一次换区。到 %1 离开，共 %2。</source>
@@ -592,7 +592,7 @@
     </message>
     <message>
         <source>已导出证据路径，含原始负载时请仅交给维护者</source>
-        <translation>証拠を書き出しました。生のペイロードを含む場合はメンテナーにだけ渡してください</translation>
+        <translation>書き出した証拠のファイルパス。生のペイロードを含む場合は、証拠ファイルをメンテナーにだけ渡してください。</translation>
     </message>
     <message>
         <source>推断</source>
@@ -709,7 +709,7 @@
     </message>
     <message>
         <source>尚未匹配</source>
-        <translation>未一致</translation>
+        <translation>一致するものなし</translation>
     </message>
     <message>
         <source>仅供事后核对，不计入正式记录、统计、成就与播报。更改模式后，请停止并重新开始捕获。</source>
@@ -725,7 +725,7 @@
     </message>
     <message>
         <source>已选 %1 项</source>
-        <translation>%1 項目を選択中</translation>
+        <translation>%1 件選択中</translation>
     </message>
     <message>
         <source>已选用推荐（%1 项）</source>
@@ -805,7 +805,7 @@
     </message>
     <message>
         <source>已导出证据路径，SHA-256 边车位于同目录</source>
-        <translation>証拠を書き出しました。SHA-256 のサイドカーファイルは同じフォルダーにあります</translation>
+        <translation>書き出した証拠のファイルパス。SHA-256 のサイドカーファイルは同じフォルダーにあります</translation>
     </message>
 </context>
 <context>
@@ -963,11 +963,11 @@
     </message>
     <message>
         <source>正在校准 · 进度见「本机校准」</source>
-        <translation>校正中 · 進捗は「ローカル校正」で確認</translation>
+        <translation>校正中 · 進捗は「この PC での校正」で確認</translation>
     </message>
     <message>
         <source>等待开始校准 · 进度见「本机校准」</source>
-        <translation>校正開始待ち · 進捗は「ローカル校正」で確認</translation>
+        <translation>校正開始待ち · 進捗は「この PC での校正」で確認</translation>
     </message>
     <message>
         <source>正在检查当前游戏版本能否自动记录…</source>
@@ -1171,15 +1171,15 @@
     </message>
     <message>
         <source>这个区服暂时不会自动记录</source>
-        <translation>このリージョンは当面自動記録されません</translation>
+        <translation>このリージョンでは現在、自動記録しません</translation>
     </message>
     <message>
         <source>当前版本暂时不会自动记录</source>
-        <translation>現在のバージョンは自動記録しません</translation>
+        <translation>現在のバージョンでは、今のところ自動記録しません</translation>
     </message>
     <message>
         <source>已安装版本暂时不会自动记录</source>
-        <translation>インストール済みのバージョンは自動記録しません</translation>
+        <translation>インストール済みのバージョンでは、今のところ自動記録しません</translation>
     </message>
     <message>
         <source>FF14</source>
@@ -1322,11 +1322,11 @@
     </message>
     <message>
         <source>新区服采证进行中，自动记录已暂停</source>
-        <translation>新しい地域のデータ採取中のため、自動記録を一時停止しています</translation>
+        <translation>新しいリージョンのデータ採取中のため、自動記録を一時停止しています</translation>
     </message>
     <message>
         <source>新区服采证进行中</source>
-        <translation>新しい地域のデータ採取中</translation>
+        <translation>新しいリージョンのデータ採取中</translation>
     </message>
     <message>
         <source>已连接游戏，但还读不到游戏数据</source>
@@ -1374,7 +1374,7 @@
     </message>
     <message>
         <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。</source>
-        <translation>ゲームが使っているアダプターを現在開けないため、別のアダプターを監視しています。この間はメンタールーレットを記録できないことがあります。自動で再試行するので、通常は少し待てば解決します。この状態が続く場合は、下のアダプター選択欄でゲームが使うアダプターを指定してください。</translation>
+        <translation>ゲームが使っているアダプターを現在開けないため、別のアダプターを監視しています。この間はメンタールーレットを記録できないことがあります。自動で再試行するので、通常は少し待てば解決します。この状態が続く場合は、下の「アダプターの選択」でゲームが使うアダプターを指定してください。</translation>
     </message>
     <message>
         <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。</source>
@@ -1470,7 +1470,7 @@
     </message>
     <message>
         <source>网络路径：游戏通过本机转接。</source>
-        <translation>ネットワーク経路：ゲームはこの PC 内で転送されています。</translation>
+        <translation>ネットワーク経路：ゲームの通信はこの PC 内で転送されています。</translation>
     </message>
     <message>
         <source>网络路径：游戏连接经过多个网卡。</source>
@@ -1581,7 +1581,7 @@
     </message>
     <message>
         <source>已停止</source>
-        <translation>停止中</translation>
+        <translation>停止済み</translation>
     </message>
     <message>
         <source>未开始</source>
@@ -1721,7 +1721,7 @@
     </message>
     <message>
         <source>解析器最近一次产出语义事件的时间</source>
-        <translation>パーサーが最後に意味のあるイベントを出力した時刻</translation>
+        <translation>パーサーが最後にセマンティックイベントを出力した時刻</translation>
     </message>
     <message>
         <source>最近错误码</source>
@@ -1765,7 +1765,7 @@
     </message>
     <message>
         <source>自动寻找网络路径</source>
-        <translation>通信経路を自動検索中</translation>
+        <translation>ネットワーク経路を自動検索中</translation>
     </message>
     <message>
         <source>请稍候，暂时无需操作</source>
@@ -1860,7 +1860,7 @@
     </message>
     <message>
         <source>本机校准与当前游戏版本匹配。自动记录状态见上方。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
-        <translation>ローカルの調整結果は現在のゲームバージョンに一致します。自動記録の状態は上部で確認できます。クリアを検出できなかった場合は、退出後に記録を開いて結果を追加してください。</translation>
+        <translation>この PC での校正は現在のゲームバージョンと一致しています。自動記録の状態は上部で確認できます。クリアを自動で識別できなかった場合は、退出後に記録を開いて結果を入力してください。</translation>
     </message>
     <message>
         <source>其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。</source>
@@ -1940,7 +1940,7 @@
     </message>
     <message>
         <source>将停止使用当前的本机校准，并重新开始校准。旧校准会保留，之后可以恢复。重新校准完成前暂时不能自动记录；也可以导入校准码，通过检查后使用。已保存的记录不受影响。</source>
-        <translation>現在のこの PC での校正の使用をやめ、校正を最初からやり直します。古い校正は残るので、あとで復元できます。再校正が完了するまでは自動記録できません。校正コードをインポートし、チェックに合格すればそれを使うこともできます。保存済みの記録には影響しません。</translation>
+        <translation>この PC で現在使用している校正を停止し、最初から校正し直します。以前の校正は保存され、あとで復元できます。再校正が完了するまでは自動記録できません。校正コードをインポートし、チェックに合格すればそれを使うこともできます。保存済みの記録には影響しません。</translation>
     </message>
     <message>
         <source>取消</source>
@@ -1979,11 +1979,11 @@
     </message>
     <message>
         <source>导出诊断报告</source>
-        <translation>診断レポートを出力</translation>
+        <translation>診断レポートを書き出す</translation>
     </message>
     <message>
         <source>先看自动记录状态和下方提示。遇到异常时，按提示检查游戏、Npcap 或网络连接。</source>
-        <translation>自動記録の状態を確認し、案内に沿ってゲーム、Npcap、ネットワーク接続をチェックします。</translation>
+        <translation>まず自動記録の状態とその下の案内を確認してください。問題があれば、案内に従ってゲーム、Npcap、ネットワーク接続を確認してください。</translation>
     </message>
     <message>
         <source>从左到右检查游戏进程、Npcap、网卡和版本支持，先处理提示异常的环节。</source>
@@ -1995,7 +1995,7 @@
     </message>
     <message>
         <source>仍然无法记录时，可以导出诊断报告。报告保存在本机，由你决定是否提供给维护者。</source>
-        <translation>記録できない場合は診断レポートを書き出せます。端末に保存した後、開発者に渡すかどうかを選べます。</translation>
+        <translation>それでも記録できない場合は、診断レポートを書き出せます。レポートはこの PC に保存され、メンテナーに渡すかどうかはご自身で決められます。</translation>
     </message>
     <message>
         <source>捕获诊断</source>
@@ -2018,7 +2018,7 @@
     </message>
     <message>
         <source>只统计进入解析判定的报文。自动记录状态见上方。</source>
-        <translation>解析で判定したメッセージのみを集計します。自動記録の状態は上部で確認できます。</translation>
+        <translation>パーサーの判定対象となったパケットだけを集計します。自動記録の状態は上部で確認できます。</translation>
     </message>
     <message>
         <source>采集器未报告数据读取计数（未连接，或对端是更早的版本）。此处不显示任何数字。</source>
@@ -2085,7 +2085,7 @@
     </message>
     <message>
         <source>优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。</source>
-        <translation>ゲームの実行ファイル、次にインストール先の順で地域を判定します。判定できない場合は手動で選択できます。</translation>
+        <translation>ゲームの実行ファイル、次にインストール先の順でリージョンを判定します。判定できない場合は手動で選択できます。</translation>
     </message>
 </context>
 <context>
@@ -2096,7 +2096,7 @@
     </message>
     <message>
         <source>共享校准证据</source>
-        <translation>共有された校正の証拠</translation>
+        <translation>校正の証拠を共有</translation>
     </message>
     <message>
         <source>先预览公开摘要，再由你提交到 GitHub</source>
@@ -2120,7 +2120,7 @@
     </message>
     <message>
         <source>采证失败，可回传已有文件</source>
-        <translation>採取失敗・あるファイルを送付できます</translation>
+        <translation>データ採取に失敗しました。作成済みのファイルは送付できます。</translation>
     </message>
     <message>
         <source>已结束，文件不完整</source>
@@ -2128,7 +2128,7 @@
     </message>
     <message>
         <source>按步骤采集报文元数据，未适配的区服仍不正式记录</source>
-        <translation>手順どおりにパケットのメタデータを採取します。未対応の地域は正式には記録されません。</translation>
+        <translation>手順に従ってパケットのメタデータを採取します。未対応のリージョンでのプレイは、引き続き正式な記録には含まれません。</translation>
     </message>
     <message>
         <source>排在下一轮：上一轮回传后，点「开始下一轮」开始</source>
@@ -2144,7 +2144,7 @@
     </message>
     <message>
         <source>角色识别采证</source>
-        <translation>キャラクター識別の採取</translation>
+        <translation>キャラクター識別用のデータ採取</translation>
     </message>
     <message>
         <source>两个角色轮流登录，核实软件能否区分它们；不新增正式记录</source>
@@ -2186,18 +2186,6 @@
         <translation>自動選択（唯一のおすすめアダプター）</translation>
     </message>
     <message>
-        <source>未命名适配器</source>
-        <translation>名前のないアダプター</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · 推荐</source>
-        <translation>%1 · %2 · おすすめ</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
         <source>已取消等待</source>
         <translation>待機を取り消しました</translation>
     </message>
@@ -2207,11 +2195,11 @@
     </message>
     <message>
         <source>等待安全候选</source>
-        <translation>安全な候補を待機中</translation>
+        <translation>安全な候補が見つかるのを待っています</translation>
     </message>
     <message>
         <source>正在取证</source>
-        <translation>検証データを記録中</translation>
+        <translation>データ採取中</translation>
     </message>
     <message>
         <source>正在停止并排空</source>
@@ -2357,11 +2345,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>给「原有记录」起个名字</source>
-        <translation>「既存の記録」に名前を付ける</translation>
+        <translation>「これまでの記録」に名前を付ける</translation>
     </message>
     <message>
         <source>软件已经认出这个角色，新记录照常计入「原有记录」，已有记录和成就进度不变。给它起个名字，以后有多个角色时更容易区分。</source>
-        <translation>このキャラクターはすでに認識されています。新しい記録はこれまでどおり「既存の記録」に加算され、既存の記録とアチーブメントの進捗は変わりません。名前を付けておくと、キャラクターが増えたときに区別しやすくなります。</translation>
+        <translation>このキャラクターはすでに識別されています。新しい記録は引き続き「これまでの記録」に追加され、保存済みの記録とアチーブメントの進捗は変わりません。名前を付けておくと、キャラクターが増えたときに区別しやすくなります。</translation>
     </message>
     <message>
         <source>给它起名</source>
@@ -2388,7 +2376,7 @@ SHA256：%3</translation>
     <message numerus="yes">
         <source>另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。</source>
         <translation>
-            <numerusform>ほかに %Ln 人のキャラクターが指定待ちです。このキャラクターに答えると次を尋ねます。</numerusform>
+            <numerusform>ほかに確認が必要なキャラクターが %Ln 人います。このキャラクターについて回答すると、次のキャラクターの確認に進みます。</numerusform>
         </translation>
     </message>
     <message>
@@ -2425,11 +2413,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>输入角色名并确认绑定「原有记录」。已有记录和成就进度会保留。</source>
-        <translation>キャラクター名を入力し、「既存の記録」との紐づけを確認してください。記録とアチーブメントの進捗は引き継がれます。</translation>
+        <translation>キャラクター名を入力し、「これまでの記録」との紐づけを確認してください。保存済みの記録とアチーブメントの進捗は引き継がれます。</translation>
     </message>
     <message>
         <source>登记并绑定原有记录</source>
-        <translation>既存の記録と紐づける</translation>
+        <translation>登録して「これまでの記録」と紐づける</translation>
     </message>
 </context>
 <context>
@@ -2483,7 +2471,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>添加后，这个角色之前没有归属的记录会记到它名下。</source>
-        <translation>追加すると、このキャラクターの未割り当ての記録がこのキャラクターに記録されます。</translation>
+        <translation>このキャラクターを追加すると、これまで未割り当てだったこのキャラクターの記録が自動的に割り当てられます。</translation>
     </message>
     <message>
         <source>以后登录这个角色时，软件会自动切换过来。</source>
@@ -2495,7 +2483,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>打开后，之后的新记录记在这个角色名下；以前的记录不变。</source>
-        <translation>オンにすると、今後の新しい記録はこのキャラクターに記録されます。これまでの記録は変わりません。</translation>
+        <translation>オンにすると、今後の記録はこのキャラクターに割り当てられます。過去の記録は変わりません。</translation>
     </message>
     <message>
         <source>取消</source>
@@ -2547,27 +2535,27 @@ SHA256：%3</translation>
     <message>
         <source>找不到游戏程序文件，采集已停止。请重新检测游戏。</source>
         <comment>capture.fault.monitor_missing</comment>
-        <translation>ゲームの実行ファイルが見つかりません。ゲームを再検出してください。</translation>
+        <translation>ゲームの実行ファイルが見つからないため、キャプチャを停止しました。ゲームを再検出してください。</translation>
     </message>
     <message>
         <source>无法加载游戏程序文件，采集已停止。请检查文件是否可读。</source>
         <comment>capture.fault.monitor_load</comment>
-        <translation>ゲームの実行ファイルを読み込めません。読み取り権限を確認してください。</translation>
+        <translation>ゲームの実行ファイルを読み込めないため、キャプチャを停止しました。ファイルを読み取れるか確認してください。</translation>
     </message>
     <message>
         <source>无法获取网络数据，采集已停止。请重新检测网卡。</source>
         <comment>capture.fault.monitor_network</comment>
-        <translation>ネットワーク情報を取得できません。アダプターを再検出してください。</translation>
+        <translation>ネットワークデータを取得できないため、キャプチャを停止しました。アダプターを再検出してください。</translation>
     </message>
     <message>
         <source>Npcap 无法打开网卡，采集已停止。请重新检测网卡。</source>
         <comment>capture.fault.monitor_open</comment>
-        <translation>Npcap がアダプターを開けません。アダプターを再検出してください。</translation>
+        <translation>Npcap がアダプターを開けないため、キャプチャを停止しました。アダプターを再検出してください。</translation>
     </message>
     <message>
         <source>Npcap 抓包出错，采集已停止。请检查网卡和驱动。</source>
         <comment>capture.fault.monitor_pcap</comment>
-        <translation>Npcap のキャプチャに失敗しました。アダプターとドライバーを確認してください。</translation>
+        <translation>Npcap でパケットのキャプチャ中にエラーが発生したため、キャプチャを停止しました。アダプターとドライバーを確認してください。</translation>
     </message>
     <message>
         <source>只能迁移尚未删除的导入记录和手动补录。</source>
@@ -2577,32 +2565,32 @@ SHA256：%3</translation>
     <message>
         <source>一次只能迁移同一区服的记录。</source>
         <comment>history.region.mixed_source</comment>
-        <translation>一度に移行できるのは同じ地域の記録のみです。</translation>
+        <translation>一度に移行できるのは同じリージョンの記録のみです。</translation>
     </message>
     <message>
         <source>请选择与来源不同的目标区服。</source>
         <comment>history.region.different_target</comment>
-        <translation>移行元とは異なる地域を選択してください。</translation>
+        <translation>移行元とは異なるリージョンを選択してください。</translation>
     </message>
     <message>
         <source>至少一条记录与目标角色或本批另一条记录重复。请检查所选记录后重新预览。</source>
         <comment>history.region.duplicate</comment>
-        <translation>移行先または選択内に重複する記録があります。選択内容を確認し、再度プレビューしてください。</translation>
+        <translation>選択した記録の少なくとも 1 件が、移行先のキャラクターの記録または今回選択した別の記録と重複しています。選択内容を確認し、再度プレビューしてください。</translation>
     </message>
     <message>
         <source>目标角色的起始次数已变化，请重新预览。</source>
         <comment>history.region.baseline_changed</comment>
-        <translation>移行先の開始回数が変わりました。再度プレビューしてください。</translation>
+        <translation>移行先のキャラクターの「記録開始前の回数」が変わりました。再度プレビューしてください。</translation>
     </message>
     <message>
         <source>已包含的通关数不能超过计入进度的通关数或目标起始次数。</source>
         <comment>history.region.invalid_overlap</comment>
-        <translation>重複するクリア数は、進捗に加算される数と移行先の開始回数の両方以下にしてください。</translation>
+        <translation>すでに含まれるクリア数は、進捗に加算されるクリア数と移行先の「記録開始前の回数」のどちらも超えないようにしてください。</translation>
     </message>
     <message>
         <source>这条修订属于批量迁移，不能逐条撤销。需要再次变更区服时，请使用批量迁移。</source>
         <comment>mutation.undo.region_migration</comment>
-        <translation>この変更は一括移行の一部です。地域を再度変更する場合は一括移行を使用してください。</translation>
+        <translation>この変更は一括移行の一部で、個別には取り消せません。リージョンを再度変更する場合は一括移行を使用してください。</translation>
     </message>
     <message>
         <source>未知副本</source>
@@ -2717,7 +2705,7 @@ SHA256：%3</translation>
     <message>
         <source>你正在排导随，现在更换校准会让接下来这一把记不下来。请等这一把结束后再试。如果已经取消排队，软件可能察觉不到，请退出并重新启动游戏后再试，或在开始排队一小时后再试。</source>
         <comment>calibration.change_while_queued</comment>
-        <translation>メンタールーレットに申請中です。今校正を変更すると、この後の回が記録されません。その回が終わってからもう一度お試しください。申請を取り消した場合、このアプリが気付いていないことがあります。ゲームを終了して再起動してからお試しいただくか、申請を始めてから1時間後にもう一度お試しください。</translation>
+        <translation>メンタールーレットに申請中です。今、校正を変更すると、次のプレイが記録されません。今回のルーレットが終わってからもう一度お試しください。すでに申請を取り消した場合でも、アプリが取り消しを検出できていないことがあります。ゲームを終了して再起動するか、申請から1時間経ってから、もう一度お試しください。</translation>
     </message>
     <message>
         <source>导随记录照常进行。已找到补全职业的信息，请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
@@ -2821,7 +2809,7 @@ SHA256：%3</translation>
     <message>
         <source>后台还没认出匹配弹窗，这次校准进度已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。</source>
         <comment>calibration.provisional.blocked</comment>
-        <translation>バックグラウンドで突入確認をまだ識別できず、今回の校正の進捗はこれ以上続けられません。さらに精度を高めたい場合は、先に「校正の進捗をリセット」を押し（使用中の校正で記録は続きます）、アプリを開いたまま、別のルーレットを試してコンテンツに出入りしてください。パーティで参加する場合は、あなたが申請してください。</translation>
+        <translation>バックグラウンドで突入確認をまだ識別できず、今回の校正はこれ以上進められません。さらに精度を高めたい場合は、まず「校正の進捗をリセット」を押してください。使用中の校正で記録は続きます。アプリを開いたまま、別のルーレットを試してコンテンツに出入りしてください。パーティで参加する場合は、あなたが申請してください。</translation>
     </message>
     <message>
         <source>导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。</source>
@@ -2918,7 +2906,7 @@ SHA256：%3</translation>
     <message>
         <source>核对幂等结果缺失。</source>
         <comment>candidate.idempotency_missing</comment>
-        <translation>確認の冪等性の結果がありません。</translation>
+        <translation>確認リクエストの冪等性を保つための記録に、確認結果がありません。</translation>
     </message>
     <message>
         <source>该候选观测不存在或已超出保留期，请刷新后重试。</source>
@@ -2953,7 +2941,7 @@ SHA256：%3</translation>
     <message>
         <source>首包连接状态容量已满。</source>
         <comment>capture.fault.connection_table_full</comment>
-        <translation>最初のパケットの接続状態の容量がいっぱいです。</translation>
+        <translation>最初のパケットを追跡するための接続状態テーブルが上限に達しました。</translation>
     </message>
     <message>
         <source>抓包监视器报告了致命错误，抓包已停止。详情见本机诊断日志。</source>
@@ -3000,12 +2988,12 @@ SHA256：%3</translation>
     <message>
         <source>开始监听时没有检测到游戏连接，现在能检测到了，但还读不到有效数据。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
         <comment>capture.hint.midstream_connected_later</comment>
-        <translation>監視開始時にゲームの接続は検出されませんでした。現在は接続を検出していますが、有効なデータはまだ読み取れていません。アプリを開いたまま、ゲームのタイトル画面に戻ってログインし直してください。それでも読み取れない場合は、診断レポートをエクスポートしてください。</translation>
+        <translation>監視開始時にゲームの接続は検出されませんでした。現在は接続を検出していますが、有効なデータはまだ読み取れていません。アプリを開いたまま、ゲームのタイトル画面に戻ってログインし直してください。それでも読み取れない場合は、診断レポートを書き出してください。</translation>
     </message>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
         <comment>capture.hint.no_ownership</comment>
-        <translation>ネットワーク通信は確認できましたが、ゲームの接続をまだ特定できないため、校正と自動記録を続けられません。「アダプターを再検出」をクリックしてください。高速化ツールやプロキシを使用している場合は、接続モードを切り替えてからゲームを再起動してみてください。</translation>
+        <translation>ネットワーク通信は確認できましたが、ゲームの接続をまだ特定できないため、今は校正も自動記録もできません。「アダプターを再検出」をクリックしてください。高速化ツールやプロキシを使用している場合は、接続モードを切り替えてからゲームを再起動してみてください。</translation>
     </message>
     <message>
         <source>Npcap 安装时启用了 “Restrict Npcap driver&apos;s access to Administrators only”，当前进程没有管理员权限，无法打开网卡。请以管理员身份运行本软件，或重新安装 Npcap 并取消该限制选项。</source>
@@ -3045,7 +3033,7 @@ SHA256：%3</translation>
     <message>
         <source>以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
         <comment>capture.oodle.elevated_library_refused</comment>
-        <translation>管理者として実行している場合、このアプリは独自に用意した Oodle ライブラリを読み込まないため、ゲームデータの読み取りを開始していません。このアプリを通常の権限で実行してください（Npcap のインストール時に管理者のみに制限した場合は、Npcap をインストールし直してこの制限オプションをオフにしてください）。</translation>
+        <translation>管理者として実行している場合、このアプリはユーザーが用意した Oodle ライブラリを読み込まないため、ゲームデータの読み取りを開始していません。このアプリを通常の権限で実行してください（Npcap のインストール時に管理者のみに制限した場合は、Npcap をインストールし直してこの制限オプションをオフにしてください）。</translation>
     </message>
     <message>
         <source>上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。</source>
@@ -3095,7 +3083,7 @@ SHA256：%3</translation>
     <message>
         <source>该 opcode 未被声明为不超过 512 字节的非混淆候选。</source>
         <comment>capture.settings.research_not_eligible</comment>
-        <translation>この opcode は、ほかと紛れない 512 バイト以下の候補として定義されていません。</translation>
+        <translation>この opcode は、難読化されていない 512 バイト以下の候補として宣言されていません。</translation>
     </message>
     <message>
         <source>研究白名单最多 32 项。</source>
@@ -3281,7 +3269,7 @@ SHA256：%3</translation>
     <message>
         <source>验证遇到错误，正在停止并保存可用证据……</source>
         <comment>capture.validation.stopping_after_error</comment>
-        <translation>検証でエラーが発生したため、停止して使える証拠を保存しています……</translation>
+        <translation>検証でエラーが発生したため、検証を停止し、取得できた検証データを保存しています……</translation>
     </message>
     <message>
         <source>已达到单次验证的时长上限，正在停止并保存本地文件……</source>
@@ -3341,12 +3329,12 @@ SHA256：%3</translation>
     <message>
         <source>记录器开始监听相应网络路径时，游戏已有连接，这些连接上的数据可能漏记。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
         <comment>capture.warning.preexisting</comment>
-        <translation>アプリが該当する通信経路の監視を始めた時点で、ゲームはすでに接続されていました。これらの接続のデータは記録されない場合があります。アプリを開いたまま、ゲームのタイトル画面に戻ってログインし直してください。それでも読み取れない場合は、診断レポートをエクスポートしてください。</translation>
+        <translation>アプリが該当する通信経路の監視を始めた時点で、ゲームはすでに接続されていました。これらの接続のデータは記録されない場合があります。アプリを開いたまま、ゲームのタイトル画面に戻ってログインし直してください。それでも読み取れない場合は、診断レポートを書き出してください。</translation>
     </message>
     <message>
         <source>游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</source>
         <comment>capture.warning.profile_unverified</comment>
-        <translation>ゲームデータを読み取っていますが、現在のゲームバージョンに対応しているかはまだ確認できていません。現在は自動記録できないため、その間は手動で記録してください。</translation>
+        <translation>ゲームデータを読み取っていますが、現在のゲームバージョンに対応しているかはまだ確認できていません。現在は自動記録ができませんが、手動で記録することはできます。</translation>
     </message>
     <message>
         <source>当前游戏版本需要校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
@@ -3498,7 +3486,7 @@ SHA256：%3</translation>
     <message>
         <source>自动记录组件不兼容，本次监听未开始。请更新或重新安装完整的软件；仍失败时导出诊断报告。</source>
         <comment>capture.oodle.machina_incompatible</comment>
-        <translation>自動記録の構成要素に互換性がないため、監視を開始できませんでした。アプリ全体を更新するか再インストールしてください。解決しない場合は診断レポートを出力してください。</translation>
+        <translation>自動記録の構成要素に互換性がないため、監視を開始できませんでした。アプリ全体を更新するか再インストールしてください。解決しない場合は診断レポートを書き出してください。</translation>
     </message>
     <message>
         <source>正在进行的这一把导随还没结束，现在更换校准会中断这一把的记录。请在这一把结束后再试。</source>
@@ -3508,7 +3496,7 @@ SHA256：%3</translation>
     <message>
         <source>后台的进一步校准已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。</source>
         <comment>calibration.provisional.blocked_more</comment>
-        <translation>バックグラウンドでのこれ以上の校正は続けられません。さらに改善したい場合は、先に「校正の進捗をリセット」を押し（使用中の校正で記録は続きます）、アプリを開いたまま、別のルーレットを試してコンテンツに出入りしてください。パーティで参加する場合は、あなたが申請してください。</translation>
+        <translation>バックグラウンドでの校正はこれ以上進められません。さらに精度を高めたい場合は、まず「校正の進捗をリセット」を押してください。使用中の校正で記録は続きます。アプリを開いたまま、別のルーレットを試してコンテンツに出入りしてください。パーティで参加する場合は、あなたが申請してください。</translation>
     </message>
     <message>
         <source>无法写出本机校准档案：文件正被其他程序占用，或系统拒绝了写入（例如安全软件正在检查它）。请稍后再点「核对并启用」。</source>
@@ -3553,12 +3541,12 @@ SHA256：%3</translation>
     <message>
         <source>上次自动记录尚未完全停止，本次监听未开始。请稍后重试；仍失败时重启软件并导出诊断报告。</source>
         <comment>capture.oodle.previous_not_released</comment>
-        <translation>前回の自動記録が完全に停止していないため、監視を開始できませんでした。少し待ってから再試行してください。解決しない場合はアプリを再起動し、診断レポートを出力してください。</translation>
+        <translation>前回の自動記録が完全に停止していないため、監視を開始できませんでした。少し待ってから再試行してください。解決しない場合はアプリを再起動し、診断レポートを書き出してください。</translation>
     </message>
     <message>
         <source>准备读取游戏数据时出错，本次监听未开始。可能是磁盘空间不足、安全软件拦截了游戏程序文件，或游戏更新后暂不兼容。请稍后重试；仍失败时导出诊断报告。</source>
         <comment>capture.oodle.profile_load_failed</comment>
-        <translation>ゲームデータを読み取る準備中にエラーが発生したため、監視を開始できませんでした。ディスクの空き容量不足、セキュリティソフトによるゲームプログラムファイルのブロック、またはゲーム更新後の未対応が考えられます。少し待ってから再試行してください。解決しない場合は診断レポートを出力してください。</translation>
+        <translation>ゲームデータを読み取る準備中にエラーが発生したため、監視を開始できませんでした。ディスクの空き容量不足、セキュリティソフトによるゲームプログラムファイルのブロック、またはゲーム更新後の未対応が考えられます。少し待ってから再試行してください。解決しない場合は診断レポートを書き出してください。</translation>
     </message>
     <message>
         <source>仓库中没有任何协议档案。为避免记错，本版本不会解析任何报文，也不会自动写入任何记录，只能手工补录。</source>
@@ -3573,12 +3561,12 @@ SHA256：%3</translation>
     <message>
         <source>数据目录里的 identity-probe.key 不是当前用户可用的密钥，角色识别采证没有开始，也没有生成文件。它不会被自动重建；确认不再需要和以前的采证比对后，删除这个文件再试。</source>
         <comment>capture.validation.failed_identity_key_invalid</comment>
-        <translation>データフォルダーの identity-probe.key は現在のユーザーが使える鍵ではないため、キャラクター識別の採取は始まらず、ファイルも作成されていません。自動では作り直されません。以前の採取と比較する必要がなくなったことを確認してから、このファイルを削除してもう一度お試しください。</translation>
+        <translation>データフォルダーの identity-probe.key は現在のユーザーが使用できる鍵ではないため、キャラクター識別用のデータ採取は開始されず、ファイルも作成されていません。この鍵は自動では再作成されません。過去の採取データとの比較が不要になったことを確認してから、identity-probe.key を削除し、もう一度お試しください。</translation>
     </message>
     <message>
         <source>暂时读不到角色识别采证要用的本机密钥，采证没有开始，也没有生成文件。请稍后再试；详情见本机诊断日志。</source>
         <comment>capture.validation.failed_identity_key_unreadable</comment>
-        <translation>キャラクター識別の採取に使うこの PC の鍵を今は読み取れないため、採取は始まらず、ファイルも作成されていません。しばらくしてからもう一度お試しください。詳細はこの PC の診断ログを確認してください。</translation>
+        <translation>キャラクター識別用のデータ採取に使うこの PC の鍵を今は読み取れないため、採取は始まらず、ファイルも作成されていません。しばらくしてからもう一度お試しください。詳細はこの PC の診断ログを確認してください。</translation>
     </message>
     <message>
         <source>上一次采集验证未能完全结束，正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。</source>
@@ -3618,7 +3606,7 @@ SHA256：%3</translation>
     <message>
         <source>部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</source>
         <comment>calibration.discard.stage_files</comment>
-        <translation>一部のコンテンツの進行段階の較正ファイルを削除できませんでした。しばらくしてから較正の進捗を再度クリアしてください。</translation>
+        <translation>コンテンツの進行段階に関する校正ファイルを一部削除できませんでした。しばらくしてからもう一度「校正の進捗をリセット」を押してください。</translation>
     </message>
     <message>
         <source>没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</source>
@@ -3738,7 +3726,7 @@ SHA256：%3</translation>
         <source>「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。</source>
         <comment>community.submission.not_original_author</comment>
         <extracomment>Placeholders: {title} shown as it is; {author} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, author its publisher&apos;s GitHub login; both shown as they are.</extracomment>
-        <translation>「{title}」は @{author} が公開ライブラリで公開した項目で、変更を投稿できるのはこの GitHub アカウントだけです。変更した版を投稿するには、まず「個人用のコピーを保存」で保存し、保存したほうを投稿してください。自分で公開した項目の場合は、公開したときのパソコンで変更してから投稿してください。</translation>
+        <translation>「{title}」は @{author} が公開ライブラリに投稿した項目です。変更を投稿できるのはこの GitHub アカウントだけです。自分で編集した版を投稿するには、まず「個人用のコピーを保存」を選び、そのコピーを投稿してください。自分が公開した項目の場合は、公開時と同じ PC で編集してから投稿してください。</translation>
     </message>
     <message>
         <source>有一场记录正在进行，结束后再执行这次批量操作。任何记录都没有改动。</source>
@@ -3909,7 +3897,7 @@ SHA256：%3</translation>
     <message>
         <source>所选记录为空、重复或过多，请重新勾选可导入的记录。</source>
         <comment>import.commit.selection_invalid</comment>
-        <translation>選択した記録が空か、重複しているか、多すぎます。インポートできる記録をチェックし直してください。</translation>
+        <translation>記録が選択されていないか、重複しているか、選択件数が多すぎます。インポートできる記録を選び直してください。</translation>
     </message>
     <message>
         <source>软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</source>
@@ -3934,7 +3922,7 @@ SHA256：%3</translation>
     <message>
         <source>JSON 文件需要包含一组记录，请按 JSON 导入模板填写。</source>
         <comment>import.json.not_array</comment>
-        <translation>JSON ファイルには記録の一覧が含まれている必要があります。JSON のインポート用テンプレートに従って記入してください。</translation>
+        <translation>JSON ファイルの最上位には記録の配列を指定してください。JSON のインポート用テンプレートに従って記入してください。</translation>
     </message>
     <message>
         <source>这条记录的 JSON 格式不正确，请按导入模板填写。</source>
@@ -4075,7 +4063,7 @@ SHA256：%3</translation>
         <source>开始时间 {start_date} 只有日期，与这条记录已有的记录时间 {source_date} 对不上，无法确定是哪一天。已保留原值，请修正其中一项或调整列映射后重新预览。</source>
         <comment>import.row.start_date_source_conflict</comment>
         <extracomment>Placeholders: {start_date} shown as it is; {source_date} shown as it is. Keep every {placeholder} exactly as written. A date-only spreadsheet start cannot be combined with an existing source time on another day, or with one held only in UTC (it may or may not be the same local day, so the sentence does not say the dates differ). A source time with a clock on the same day is accepted. Both arguments are original source values.</extracomment>
-        <translation>開始時刻 {start_date} は日付だけで、この記録にすでにある記録時刻 {source_date} と合わないため、どの日か判断できません。元の値は保持されています。どちらかを修正するか列の対応を変更して、もう一度プレビューしてください。</translation>
+        <translation>開始時刻 {start_date} には日付しかなく、元の記録時刻 {source_date} と一致しないため、正しい日付を特定できません。元の値は保持されています。どちらかを修正するか、列の対応を変更してからもう一度プレビューしてください。</translation>
     </message>
     <message>
         <source>{field} 处于夏令时调整时段，无法确定具体时刻。请填写带时区偏移的完整时间。</source>
@@ -4222,7 +4210,7 @@ SHA256：%3</translation>
     <message>
         <source>列映射中有不支持的记录字段，请检查后重新设置。</source>
         <comment>import.table.mapping_unsupported</comment>
-        <translation>列の対応に、対応していない記録のフィールドがあります。確認してから設定し直してください。</translation>
+        <translation>「列の対応」に使用できない記録項目が含まれています。内容を確認してから設定し直してください。</translation>
     </message>
     <message>
         <source>没有识别出表格列名，请点「列映射」指定副本、职业等内容所在的列。</source>
@@ -4237,7 +4225,7 @@ SHA256：%3</translation>
     <message>
         <source>单元格缺少结尾引号，请修正表格或重新导出后重试。</source>
         <comment>import.table.quote_unclosed</comment>
-        <translation>セルの閉じる引用符がありません。表を修正するか、書き出し直してから再試行してください。</translation>
+        <translation>セルの末尾に閉じ引用符がありません。表を修正するか、再度エクスポートしてからやり直してください。</translation>
     </message>
     <message>
         <source>第 {row} 行超过 200 列上限。</source>
@@ -4917,22 +4905,22 @@ SHA256：%3</translation>
     <message>
         <source>旧版副本修订缺少区域或来源的历史值，无法安全撤销；请通过更正记录重新选择副本。</source>
         <comment>mutation.undo.legacy_duty_revision</comment>
-        <translation>旧バージョンのコンテンツのリビジョンにはリージョンまたは記録元の過去の値がないため、安全に取り消せません。記録を修正してコンテンツを選び直してください。</translation>
+        <translation>旧バージョンでコンテンツを変更した際に、変更前のエリアまたは記録元が保存されていないため、安全に取り消せません。記録を修正してコンテンツを選び直してください。</translation>
     </message>
     <message>
         <source>这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
         <comment>mutation.undo.system_entry_repair</comment>
-        <translation>この変更はアプリが自動で行った修正です。元に戻すと、コンテンツに突入しなかった記録を 1 回の挑戦として数えてしまうため、元に戻せません。判定が誤っている場合は、この記録を直接修正してください。</translation>
+        <translation>このリビジョンはアプリによる自動修正です。取り消すと、コンテンツに突入しなかった記録を 1 回の挑戦として数えてしまうため、取り消せません。判定が誤っている場合は、この記録を直接修正してください。</translation>
     </message>
     <message>
         <source>这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
         <comment>mutation.undo.system_settlement</comment>
-        <translation>このリビジョンは、完了していない記録に対してアプリが自動で書き込んだものです。取り消すと記録が統計にも確認にも使えない状態に戻るため、取り消せません。判定が誤っている場合は、この記録を直接修正してください。</translation>
+        <translation>このリビジョンは、未完了の記録に対してアプリが自動的に作成したものです。取り消すと記録が統計に含まれず、確認もできない状態に戻るため、取り消せません。判定が誤っている場合は、この記録を直接修正してください。</translation>
     </message>
     <message>
         <source>修订记录包含无法还原的字段，已拒绝撤销以免部分还原。</source>
         <comment>mutation.undo.unrestorable_field</comment>
-        <translation>リビジョンに元に戻せないフィールドが含まれているため、一部だけが戻らないよう取り消しを拒否しました。</translation>
+        <translation>このリビジョンには元に戻せない項目が含まれています。一部の項目だけが復元されるのを防ぐため、取り消しを拒否しました。</translation>
     </message>
     <message>
         <source>结果为「未知」的自动记录必须填写结束时间：没有结束时间的未知结果会被当作仍在进行的记录，既不计入统计，也不会出现在待复核中。请填写结束时间，或选择实际结果。</source>
@@ -4958,13 +4946,13 @@ SHA256：%3</translation>
     <message>
         <source>每个区服至少保留一个角色，不能删除。</source>
         <comment>profile.delete_last</comment>
-        <translation>各サービス地域にはキャラクターが 1 人以上必要なため、削除できません。</translation>
+        <translation>各リージョンにはキャラクターが 1 人以上必要なため、削除できません。</translation>
     </message>
     <message>
         <source>每个区服最多保存 {max} 个角色。</source>
         <comment>profile.limit_reached</comment>
         <extracomment>Placeholders: {max} a number. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>1 つのサービス地域に保存できるキャラクターは {max} 人までです。</translation>
+        <translation>1 つのリージョンに保存できるキャラクターは {max} 人までです。</translation>
     </message>
     <message>
         <source>请填写角色名称，最多 {max} 个字。</source>
@@ -4975,7 +4963,7 @@ SHA256：%3</translation>
     <message>
         <source>这个区服已有同名的角色，请换一个名称。</source>
         <comment>profile.name_taken</comment>
-        <translation>このサービス地域には同じ名前のキャラクターがすでにあります。別の名前にしてください。</translation>
+        <translation>このリージョンには同じ名前のキャラクターがすでにあります。別の名前にしてください。</translation>
     </message>
     <message>
         <source>找不到这个角色，请刷新后重试。</source>
@@ -4985,7 +4973,7 @@ SHA256：%3</translation>
     <message>
         <source>所选角色不属于这条记录的区服。</source>
         <comment>profile.region_mismatch</comment>
-        <translation>選択したキャラクターは、この記録のサービス地域のものではありません。</translation>
+        <translation>選択したキャラクターは、この記録のリージョンのものではありません。</translation>
     </message>
     <message>
         <source>此请求编号已用于不同的角色操作。</source>
@@ -4995,7 +4983,7 @@ SHA256：%3</translation>
     <message>
         <source>有不止一份游戏版本支持文件对应这个版本，软件不会从中任选一份。</source>
         <comment>profile.unavailable.ambiguous</comment>
-        <translation>このバージョンに対応するバージョン対応ファイルが複数あるため、アプリはその中から 1 つを勝手に選ぶことはしません。</translation>
+        <translation>このゲームバージョンに該当するバージョン対応ファイルが複数あるため、アプリは自動選択しません。</translation>
     </message>
     <message>
         <source>还不知道游戏的版本号。</source>
@@ -5040,7 +5028,7 @@ SHA256：%3</translation>
     <message>
         <source>暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。</source>
         <comment>sharing.check.state_unreadable</comment>
-        <translation>この PC に保存されている共有された校正の記録を現在読み取れません（ほかのプログラムに使用されている可能性があります）。しばらくしてからもう一度探してください。</translation>
+        <translation>共有された校正の記録をこの PC に保存していますが、現在は読み取れません。ほかのプログラムが使用中の可能性があります。しばらくしてからもう一度検索してください。</translation>
     </message>
     <message>
         <source>校准码中有无法识别的字符。请重新完整复制，不要带上其他文字。</source>
@@ -5095,7 +5083,7 @@ SHA256：%3</translation>
     <message>
         <source>本次已停用共享校准，但选择尚未保存。请确认校准记录文件可写，然后点「重试保存」，以便下次启动时继续使用本机校准。</source>
         <comment>sharing.rejection.write_failed</comment>
-        <translation>今回の共有校正は停止しましたが、設定を保存できませんでした。校正記録のファイルを書き込み可能にして「保存を再試行」を選ぶと、次回起動時も本機の校正が使われます。</translation>
+        <translation>今回は共有された校正を無効にしましたが、設定はまだ保存されていません。次回起動時もこの PC での校正を使うには、校正記録のファイルに書き込めることを確認してから「保存を再試行」を選んでください。</translation>
     </message>
     <message>
         <source>当前游戏版本已选择只用「本机校准」，暂时不能「手动导入校准码」。如需使用共享校准，请先点「清空校准进度」，再「手动导入校准码」。</source>
@@ -5116,7 +5104,7 @@ SHA256：%3</translation>
     <message>
         <source>无法识别这份校准码。请完整复制以 MRC1. 开头的校准码。</source>
         <comment>sharing.code.not_a_code</comment>
-        <translation>この校正コードを識別できません。MRC1. で始まる校正コードを全体コピーしてください。</translation>
+        <translation>この校正コードを識別できません。「MRC1.」で始まる校正コード全体をコピーしてください。</translation>
     </message>
     <message>
         <source>这个角色已经登记过了，不需要再回答。</source>
@@ -5204,7 +5192,7 @@ SHA256：%3</translation>
     <message>
         <source>暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再导入。</source>
         <comment>sharing.import.state_unreadable</comment>
-        <translation>この PC に保存されている共有された校正の記録を現在読み取れません（ほかのプログラムに使用されている可能性があります）。しばらくしてからもう一度インポートしてください。</translation>
+        <translation>共有された校正の記録をこの PC に保存していますが、現在は読み取れません。ほかのプログラムが使用中の可能性があります。しばらくしてからもう一度インポートしてください。</translation>
     </message>
     <message>
         <source>这份校准码暂时无法使用。请更新导随记录器，或请分享者重新生成校准码。</source>
@@ -5254,7 +5242,7 @@ SHA256：%3</translation>
     <message>
         <source>api_key 必须是字符串：省略表示不变，空字符串表示清除。</source>
         <comment>speech.api_key_not_string</comment>
-        <translation>api_key は文字列である必要があります。省略すると変更なし、空文字列を指定すると消去を表します。</translation>
+        <translation>api_key には文字列を指定してください。省略するとキーは変更されず、空文字列を指定するとキーが消去されます。</translation>
     </message>
     <message>
         <source>无法在本机保存语音服务密钥，请检查数据目录的写入权限。</source>
@@ -5324,7 +5312,7 @@ SHA256：%3</translation>
     <message>
         <source>接口地址必须以 https:// 开头（本机地址可用 http://），不能带用户名、密码、问号参数或 # 片段。</source>
         <comment>speech.settings.endpoint_invalid</comment>
-        <translation>API アドレスは https:// で始める必要があります（ローカルのアドレスは http:// も使用可）。ユーザー名、パスワード、? 以降のパラメーター、# 以降のフラグメントは含められません。</translation>
+        <translation>API アドレスは https:// で始めてください（ループバックアドレスに限り http:// も使用できます）。ユーザー名、パスワード、クエリパラメーター（?）、フラグメント（#）は含められません。</translation>
     </message>
     <message>
         <source>模型名只能包含字母、数字和 . _ : / -，最多 128 个字符。</source>
@@ -5429,7 +5417,7 @@ SHA256：%3</translation>
         <source>以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</source>
         <comment>startup.elevated_data_dir_elsewhere</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.</extracomment>
-        <translation>管理者として実行している場合、収集サービスは既定の場所のデータフォルダーだけを使用します。今回指定された場所はそれではないため、このアプリを起動できません。通常の権限でこのアプリを実行してください。管理者として実行する場合は、データフォルダーの場所の変更（例：環境変数 MR_DATA_DIR）を取り消してください。場所：{path}</translation>
+        <translation>管理者として実行する場合、収集サービスでは既定のデータフォルダーしか使用できません。指定された場所が既定の場所と異なるため、アプリを起動できません。通常の権限で実行するか、管理者として実行する場合はデータフォルダーの場所の変更（環境変数 MR_DATA_DIR など）を取り消してください。場所：{path}</translation>
     </message>
     <message>
         <source>以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</source>
@@ -5604,7 +5592,7 @@ SHA256：%3</translation>
     <message>
         <source>该轮候选采证已无法确认。请返回页面检查采证状态。</source>
         <comment>candidate.round_unavailable</comment>
-        <translation>この候補収集の回を確認できません。ページに戻って収集状況を確認してください。</translation>
+        <translation>今回の候補プロファイルの証拠収集は、すでに確認できない状態です。証拠収集ページに戻り、収集状況を確認してください。</translation>
     </message>
     <message>
         <source>当前候选档案与开始时选择的档案不一致，请刷新采证页面。</source>
@@ -5614,12 +5602,12 @@ SHA256：%3</translation>
     <message>
         <source>请先结束正在进行的候选采证。</source>
         <comment>candidate.round_finish_first</comment>
-        <translation>先に進行中の候補収集を終了してください。</translation>
+        <translation>まず、現在進行中の候補プロファイルの証拠収集を終了してください。</translation>
     </message>
     <message>
         <source>请先读取历史勾选快照的第一页。</source>
         <comment>history.selection.first_page_required</comment>
-        <translation>先に履歴の選択の最初のページを読み込んでください。</translation>
+        <translation>先に履歴の選択状態を保存したスナップショットの最初のページを読み込んでください。</translation>
     </message>
     <message>
         <source>历史勾选标识须为 64 位小写十六进制字符。</source>
@@ -5649,7 +5637,7 @@ SHA256：%3</translation>
     <message>
         <source>只能更正已结束且未删除的自动记录的区服。</source>
         <comment>mutation.automatic_region.needs_finished</comment>
-        <translation>終了済みで削除されていない自動記録のリージョンを修正できます。</translation>
+        <translation>リージョンを修正できるのは、終了済みで削除されていない自動記録のみです。</translation>
     </message>
     <message>
         <source>请先保存区服与角色，再按目标区服更正副本。</source>
@@ -5659,14 +5647,14 @@ SHA256：%3</translation>
     <message>
         <source>区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。</source>
         <comment>mutation.undo.automatic_region</comment>
-        <translation>リージョンを再度変更する場合は、手動修正を使用してください。</translation>
+        <translation>リージョンの修正は直接取り消せません。再度変更する場合は「手動で修正」を使ってください。</translation>
     </message>
 </context>
 <context>
     <name>CompletionPieChart</name>
     <message>
         <source>所选通关 %1 次</source>
-        <translation>選択したクリア %1 回</translation>
+        <translation>選択中のカテゴリのクリア数：%1 回</translation>
     </message>
     <message>
         <source>未选择分类</source>
@@ -5690,7 +5678,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>所选通关</source>
-        <translation>選択したクリア</translation>
+        <translation>選択分のクリア数</translation>
     </message>
     <message>
         <source>通关次数</source>
@@ -5705,7 +5693,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>提醒</source>
-        <translation>メモ</translation>
+        <translation>リマインダー</translation>
     </message>
 </context>
 <context>
@@ -5724,7 +5712,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>核对成就进度</source>
-        <translation>達成状況を確認</translation>
+        <translation>アチーブメントの進捗を確認</translation>
     </message>
     <message>
         <source>查看整体表现</source>
@@ -5732,19 +5720,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>出发前先看左下角。确认游戏运行、Npcap 就绪，再看捕获状态。无法自动记录时，打开「捕获诊断」查看原因。</source>
-        <translation>申請前にゲーム、Npcap、キャプチャーの状態を確認しましょう。自動記録ができない場合はキャプチャ診断を開きます。</translation>
+        <translation>申請前に左下を見て、ゲームが起動していて Npcap が使用可能なことを確認してから、キャプチャの状態を確認します。自動記録ができない場合は「キャプチャ診断」で原因を確認してください。</translation>
     </message>
     <message>
         <source>先选区服。选「全部区服」可以合并查看统计，各区服的成就进度仍分开显示。</source>
-        <translation>リージョンを選びます。全リージョンの統計をまとめても、アチーブメントの進捗は別々に表示されます。</translation>
+        <translation>まずリージョンを選びます。「すべてのリージョン」を選ぶと統計をまとめて表示できますが、アチーブメントの進捗はリージョンごとに表示されます。</translation>
     </message>
     <message>
         <source>漏记了一场？用「新增记录」补上副本、职业、结果和时间。保存前先到历史记录确认，避免重复。</source>
-        <translation>記録漏れがあれば、履歴で重複がないことを確認してから、ここでコンテンツ、ジョブ、結果と日時を入力します。</translation>
+        <translation>記録漏れがあれば、「記録を追加」でコンテンツ、ジョブ、結果、日時を入力します。重複を避けるため、保存前に履歴を確認してください。</translation>
     </message>
     <message>
         <source>成就进度包含起始次数和之后计入的通关次数。修改起始次数时，别把已记录的通关再算一次。</source>
-        <translation>進捗には開始時の回数と記録済みの対象クリア数が含まれます。開始時の回数を修正するときは、二重に数えないようにしましょう。</translation>
+        <translation>アチーブメントの進捗は、記録開始前の回数と、それ以降に集計対象となったクリア回数の合計です。記録開始前の回数を変更するときは、記録済みのクリアを二重に数えないようにしてください。</translation>
     </message>
     <message>
         <source>对照尝试次数、完成次数和通关率看整体表现。想查某一场的结果，打开「历史记录」。</source>
@@ -5778,11 +5766,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>可能错过了连接开头，暂时无法确认自动记录</source>
-        <translation>接続の開始部分を取りこぼした可能性があり、自動記録を確認できません</translation>
+        <translation>接続の開始部分を取りこぼした可能性があり、まだ自動記録を確認できません</translation>
     </message>
     <message>
         <source>暂时读不到可识别的游戏数据</source>
-        <translation>ゲームデータを一時的に読み取れません</translation>
+        <translation>識別可能なゲームデータを一時的に読み取れません</translation>
     </message>
     <message>
         <source>查看捕获诊断</source>
@@ -5814,7 +5802,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>统计暂时读不出来</source>
-        <translation>統計を読み込めません</translation>
+        <translation>現在、統計を読み込めません</translation>
     </message>
     <message>
         <source>下面是上次读到的数字，可能不是最新的。</source>
@@ -5830,7 +5818,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>当前导随</source>
-        <translation>進行中のメンター</translation>
+        <translation>現在のメンタールーレット</translation>
     </message>
     <message>
         <source>副本进行中</source>
@@ -5858,7 +5846,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>副本提醒与导随宏</source>
-        <translation>コンテンツメモとメンターマクロ</translation>
+        <translation>コンテンツのリマインダーとメンターマクロ</translation>
     </message>
     <message>
         <source>匹配时间</source>
@@ -5930,7 +5918,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导随笔记</source>
-        <translation>メンターメモ</translation>
+        <translation>メンタールーレットのメモ</translation>
     </message>
     <message>
         <source>%1 条笔记 · %2 次通关未写笔记</source>
@@ -6052,11 +6040,11 @@ SHA256：%3</translation>
     <name>DisclosureDialog</name>
     <message>
         <source>联网五：导随池（默认关闭）</source>
-        <translation>通信 5：メンタールレ対象リスト（初期設定はオフ）</translation>
+        <translation>通信 5：メンタールレ対象（既定でオフ）</translation>
     </message>
     <message>
         <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
-        <translation>コンテンツ統計のメンタールレ対象リストで通信を許可すると、バックグラウンドサービスが自動または手動で GitHub か GitCode からリストを更新します。配信元には IP アドレスと照会したリージョンが伝わります。ゲームのバージョン、キャラクター、記録は送信しません。通信をオフにしても保存済みのリストを確認できます。</translation>
+        <translation>「コンテンツ統計」の「メンタールレ対象」で通信を許可すると、バックグラウンドサービスが自動で、またはユーザーの操作に応じて GitHub か GitCode からリストを更新します。配信元には IP アドレスと照会したリージョンが伝わります。ゲームのバージョン、キャラクター情報、メンタールーレットの記録は送信しません。通信をオフにしても保存済みのリストを確認できます。</translation>
     </message>
     <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
@@ -6076,7 +6064,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>只被动监听网卡流量</source>
-        <translation>ネットワークアダプターの通信を受信するだけ</translation>
+        <translation>ネットワークアダプターの通信を受動的に監視するだけ</translation>
     </message>
     <message>
         <source>通过 Npcap 读取本机网卡上的 FF14 流量。监听时不会向游戏服务器发送数据，也不会修改游戏流量。</source>
@@ -6168,7 +6156,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>默认在启动软件时及持续运行期间定期检查更新，先从本项目在 GitHub 的公开发布页读取版本信息（GitHub 读取失败时，改从它在 GitCode 上的同名镜像读取），有新版本时在总览提示。也可点「检查更新」主动检查。点「下载安装包」只下载安装包（同样先从 GitHub 下载，失败时改从 GitCode 镜像下载），并核对发布时公布的校验值；通过后还需点「立即安装」启动安装程序，本软件随后关闭，由安装程序完成更新。请求不含账号、安装编号或设备身份信息，GitHub、GitCode 及其下载服务能看到你的 IP 地址。软件不会自行下载或安装。可在「设置 → 通用 → 更新」关闭「检查新版本并提示」，关闭后「检查更新」也不可用，正在进行的下载会取消，已准备好的安装包会删除。</source>
-        <translation>既定では、起動時と実行中に定期的に更新を確認します。まず GitHub 上の本プロジェクトの公開リリースページからバージョン情報を読み取り（GitHub から読み込めない場合は、GitCode 上の同名のミラーから読み込みます）、新しいバージョンがあれば概要に表示します。「更新を確認」から手動でも確認できます。「インストーラーをダウンロード」はダウンロード（こちらもまず GitHub から行い、失敗した場合は GitCode のミラーから行います）と公開チェックサムによる検証のみを行います。準備ができたら「今すぐインストール」で起動すると、このアプリは終了し、インストーラーが更新を行います。リクエストにアカウント、インストールID、端末識別情報は含まれません。GitHub、GitCode とそれらのダウンロードサービスにはIPアドレスが伝わります。アプリが勝手に更新をダウンロードまたはインストールすることはありません。設定 → 全般 → 更新で「新しいバージョンを確認して通知」をオフにすると、確認が無効になり、ダウンロードが中止され、準備済みのインストーラーも削除されます。</translation>
+        <translation>既定では、起動時と実行中に定期的に更新を確認します。まず GitHub 上の本プロジェクトの公開リリースページからバージョン情報を読み取り（GitHub から読み込めない場合は、GitCode 上の同名のミラーから読み込みます）、新しいバージョンがあれば概要に表示します。「更新を確認」から手動でも確認できます。「インストーラーをダウンロード」はダウンロード（こちらもまず GitHub から行い、失敗した場合は GitCode のミラーから行います）と公開チェックサムによる検証のみを行います。準備ができたら「今すぐインストール」で起動すると、このアプリは終了し、インストーラーが更新を行います。リクエストにアカウント、インストールID、端末識別情報は含まれません。GitHub、GitCode とそれらのダウンロードサービスにはIPアドレスが伝わります。アプリが勝手に更新をダウンロードまたはインストールすることはありません。設定 → 一般 → 更新で「新しいバージョンを確認して通知」をオフにすると、自動確認が停止し、「更新を確認」も使えなくなります。進行中のダウンロードは中止され、準備済みのインストーラーも削除されます。</translation>
     </message>
     <message>
         <source>联网四：提醒与宏的共享库和投稿（默认关闭）</source>
@@ -6176,7 +6164,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>运行顺序</source>
-        <translation>使う手順</translation>
+        <translation>起動の順序</translation>
     </message>
     <message>
         <source>1. 先打开本软件，再启动游戏</source>
@@ -6247,7 +6235,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>设置两张占比图的显示和分类</source>
-        <translation>表示するグラフとカテゴリを選択</translation>
+        <translation>2 つの比率グラフの表示と分類を設定</translation>
     </message>
     <message>
         <source>仅调整本页图表，选择会自动保存。</source>
@@ -6291,7 +6279,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>占比按所选分类的导随通关次数计算；前 10 / 前 20 只限制下方列表。</source>
-        <translation>比率は選択したカテゴリのメンターのクリア回数から計算します。上位10／上位20 は下のリストだけを絞り込みます。</translation>
+        <translation>比率は選択した分類のメンタールーレットのクリア回数から計算します。上位 10 件・上位 20 件の設定は下の一覧にのみ適用されます。</translation>
     </message>
     <message>
         <source>副本类型占比</source>
@@ -6354,7 +6342,7 @@ SHA256：%3</translation>
     <name>DutyCommunityDetail</name>
     <message>
         <source>取消浮窗置顶</source>
-        <translation>固定を解除</translation>
+        <translation>オーバーレイの固定を解除</translation>
     </message>
     <message>
         <source>浮窗置顶</source>
@@ -6362,7 +6350,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>收藏后才会在浮窗显示</source>
-        <translation>お気に入りに登録すると表示されます</translation>
+        <translation>オーバーレイに表示するにはお気に入りに登録してください</translation>
     </message>
     <message>
         <source>置顶顺序 %1 / %2</source>
@@ -6394,7 +6382,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>来源</source>
-        <translation>記録元</translation>
+        <translation>出典</translation>
     </message>
     <message>
         <source>共享库</source>
@@ -6418,7 +6406,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>共享库里已经没有这一条（作者撤回 30 天后或维护者删除后会移除），你的本地副本照常保留</source>
-        <translation>公開ライブラリにはこの項目がもうありません（作者が取り下げてから 30 日後、または管理者が削除したときに消えます）。ローカルのコピーはそのまま残ります</translation>
+        <translation>公開ライブラリにはこの項目がもうありません（作者が取り下げてから 30 日後、またはメンテナーが削除したときに消えます）。ローカルのコピーはそのまま残ります</translation>
     </message>
     <message>
         <source>已发布</source>
@@ -6502,7 +6490,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>从提醒生成宏</source>
-        <translation>メモからマクロを作成</translation>
+        <translation>リマインダーからマクロを作成</translation>
     </message>
     <message>
         <source>另存个人版本</source>
@@ -6613,7 +6601,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>提醒</source>
-        <translation>メモ</translation>
+        <translation>リマインダー</translation>
     </message>
     <message>
         <source>记下这个副本要注意的事</source>
@@ -6621,7 +6609,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>副本提醒与导随宏</source>
-        <translation>コンテンツメモとメンターマクロ</translation>
+        <translation>コンテンツのリマインダーとメンターマクロ</translation>
     </message>
     <message>
         <source>国服 CN</source>
@@ -6637,11 +6625,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>全部区服</source>
-        <translation>すべてのサービス地域</translation>
+        <translation>すべてのリージョン</translation>
     </message>
     <message>
         <source>通用</source>
-        <translation>一般</translation>
+        <translation>汎用</translation>
     </message>
     <message>
         <source>最近更新</source>
@@ -6710,7 +6698,7 @@ SHA256：%3</translation>
     <message numerus="yes">
         <source>%Ln 个提醒</source>
         <translation>
-            <numerusform>メモ %Ln 件</numerusform>
+            <numerusform>リマインダー %Ln 件</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -6785,7 +6773,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>共享库联网已关闭，仍可使用本地内容与缓存。</source>
-        <translation>公開ライブラリはオフラインです。ローカルとキャッシュの内容は利用できます。</translation>
+        <translation>公開ライブラリのオンライン接続はオフです。ローカルとキャッシュの内容は引き続き使えます。</translation>
     </message>
     <message>
         <source>手动刷新时连接共享库。</source>
@@ -6893,7 +6881,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>合并后关联项超过 10 个。请先减少本地关联，再保留修改更新，或选择采用来源版本。</source>
-        <translation>統合すると関連項目が10件を超えます。ローカルの関連項目を減らして再度更新するか、配布元の版を採用してください。</translation>
+        <translation>統合すると関連項目が 10 件を超えます。ローカルの関連項目を減らしてから「個人の変更を残して更新」をやり直すか、「配布元の版を使用」を選んでください。</translation>
     </message>
     <message>
         <source>关联项必须存在，且提醒和宏只能关联另一种类型。</source>
@@ -6953,7 +6941,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已公开发布。刷新共享库后可查看。</source>
-        <translation>公開しました。ライブラリを更新すると表示されます。</translation>
+        <translation>公開しました。公開ライブラリを更新すると表示されます。</translation>
     </message>
     <message>
         <source>处理失败，请打开 GitHub Issue 查看原因。</source>
@@ -7057,7 +7045,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>共享库联网已关闭</source>
-        <translation>公開ライブラリはオフラインです</translation>
+        <translation>公開ライブラリのオンライン接続はオフです</translation>
     </message>
     <message>
         <source>第一次刷新需要几秒钟。</source>
@@ -7065,7 +7053,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>共享库联网已关闭，仍可使用本地内容与缓存。打开「允许共享库联网」后，可以刷新并浏览大家投稿的内容。</source>
-        <translation>公開ライブラリはオフラインです。ローカルとキャッシュの内容は引き続き使えます。「公開ライブラリの接続を許可」をオンにすると、更新して投稿された内容を閲覧できます。</translation>
+        <translation>公開ライブラリのオンライン接続はオフです。ローカルとキャッシュの内容は引き続き使えます。「公開ライブラリのオンライン接続を許可」をオンにすると、更新して投稿された内容を閲覧できます。</translation>
     </message>
     <message>
         <source>刷新共享库</source>
@@ -7145,7 +7133,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>OT宏</source>
-        <translation>OTマクロ</translation>
+        <translation>敵視アラートマクロ</translation>
     </message>
     <message>
         <source>禁止攻击宏</source>
@@ -7217,7 +7205,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>此条目的点赞暂不可用，请刷新共享库后重试。</source>
-        <translation>この項目のいいねは現在利用できません。共有ライブラリを更新してからやり直してください。</translation>
+        <translation>この項目のいいねは現在利用できません。公開ライブラリを更新してからやり直してください。</translation>
     </message>
     <message>
         <source>暂时无法确认点赞结果，正在重新查询。</source>
@@ -7225,19 +7213,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>共享库点赞</source>
-        <translation>共有ライブラリのいいね</translation>
+        <translation>公開ライブラリのいいね</translation>
     </message>
     <message>
         <source>此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。</source>
-        <translation>このビルドでは GitHub 上でいいねや取り消しができます。</translation>
+        <translation>このバージョンではアプリ内のいいね機能が未設定です。GitHub でいいねや取り消しができます。</translation>
     </message>
     <message>
         <source>首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。</source>
-        <translation>初回のみ GitHub の認証が必要です。以降はアプリ内でいいねや取り消しができます。</translation>
+        <translation>初回のみ GitHub でアプリに権限を付与してください。以降はアプリ内でいいねや取り消しができます。</translation>
     </message>
     <message>
         <source>在 GitHub 点赞</source>
-        <translation>GitHub でいいねを開く</translation>
+        <translation>GitHub でいいねする</translation>
     </message>
     <message>
         <source>GitHub 请求过于频繁，请稍后再试。</source>
@@ -7248,7 +7236,7 @@ SHA256：%3</translation>
     <name>DutyCommunityEditor</name>
     <message>
         <source>自定义</source>
-        <translation>指定期間</translation>
+        <translation>カスタム</translation>
     </message>
     <message>
         <source>新建宏</source>
@@ -7264,7 +7252,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>编辑提醒</source>
-        <translation>メモを編集</translation>
+        <translation>リマインダーを編集</translation>
     </message>
     <message>
         <source>类型</source>
@@ -7280,7 +7268,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>提醒</source>
-        <translation>メモ</translation>
+        <translation>リマインダー</translation>
     </message>
     <message>
         <source>当前副本</source>
@@ -7288,7 +7276,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>通用</source>
-        <translation>一般</translation>
+        <translation>汎用</translation>
     </message>
     <message>
         <source>搜索副本名称</source>
@@ -7380,7 +7368,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>也可写作：%1</source>
-        <translation>略記：%1</translation>
+        <translation>別の表記：%1</translation>
     </message>
     <message>
         <source>、</source>
@@ -7488,7 +7476,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>开始版本不能晚于结束版本</source>
-        <translation>開始バージョンは終了バージョンより前にしてください</translation>
+        <translation>開始バージョンは終了バージョンと同じか、それ以前にしてください</translation>
     </message>
     <message>
         <source>原来写的是「%1」</source>
@@ -7543,7 +7531,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>没有匹配的职业</source>
-        <translation>一致するジョブはありません</translation>
+        <translation>一致するジョブがありません</translation>
     </message>
     <message>
         <source>选整个职能时，以后新增的职业也算在内</source>
@@ -7604,7 +7592,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已选 %1 项</source>
-        <translation>%1 項目を選択中</translation>
+        <translation>%1 件選択中</translation>
     </message>
     <message>
         <source>导出</source>
@@ -7760,11 +7748,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>共享库已显示新的核验状态。</source>
-        <translation>共有ライブラリに新しい確認状態が反映されました。</translation>
+        <translation>公開ライブラリに新しい確認状態が反映されました。</translation>
     </message>
     <message>
         <source>条目又有更新，请以当前共享库状态为准。</source>
-        <translation>項目が再度更新されました。共有ライブラリで現在の状態を確認してください。</translation>
+        <translation>項目が再度更新されました。公開ライブラリで現在の状態を確認してください。</translation>
     </message>
     <message>
         <source>条目修订已改变，请刷新后重新核验。</source>
@@ -7788,15 +7776,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。</source>
-        <translation>追跡を終了しました。GitHub で実行を確認するか、共有ライブラリを更新して項目の状態を確認してください。</translation>
+        <translation>追跡を終了しました。GitHub で実行を確認するか、公開ライブラリを更新して項目の状態を確認してください。</translation>
     </message>
     <message>
         <source>工作流已完成，正在等待共享库刷新，可能要几分钟。</source>
-        <translation>ワークフローが完了しました。共有ライブラリの更新を待っています（数分かかることがあります）。</translation>
+        <translation>ワークフローが完了しました。公開ライブラリの更新を待っています（数分かかることがあります）。</translation>
     </message>
     <message>
         <source>工作流已完成，但共享库还没显示新的核验状态（GitHub 的缓存可能要几分钟），请稍后点「刷新」。</source>
-        <translation>ワークフローは完了しましたが、共有ライブラリにはまだ新しい確認状態が反映されていません（GitHub のキャッシュに数分かかることがあります）。しばらくしてから「更新」を押してください。</translation>
+        <translation>ワークフローは完了しましたが、公開ライブラリにはまだ新しい確認状態が反映されていません（GitHub のキャッシュに数分かかることがあります）。しばらくしてから「更新」を押してください。</translation>
     </message>
     <message>
         <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
@@ -7812,7 +7800,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>请先在共享库允许联网，以便更新和刷新核验状态。</source>
-        <translation>確認状態を変更・更新するには、共有ライブラリのネットワーク接続を許可してください。</translation>
+        <translation>確認状態を変更・更新するには、公開ライブラリのネットワーク接続を許可してください。</translation>
     </message>
     <message>
         <source>刷新</source>
@@ -7840,7 +7828,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>%1，等待共享库刷新 · 公开修订 %2</source>
-        <translation>%1（共有ライブラリの更新待ち） · 公開リビジョン %2</translation>
+        <translation>%1（公開ライブラリの更新待ち） · 公開リビジョン %2</translation>
     </message>
     <message>
         <source>%1 · 公开修订 %2</source>
@@ -7987,7 +7975,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>公开作者以提交时登录的 GitHub 账号为准。</source>
-        <translation>投稿時にサインインしているGitHubアカウントが公開されます。</translation>
+        <translation>投稿時にサインインしている GitHub アカウントが作者として公開されます。</translation>
     </message>
     <message>
         <source>许可</source>
@@ -8298,7 +8286,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>提醒</source>
-        <translation>メモ</translation>
+        <translation>リマインダー</translation>
     </message>
     <message>
         <source>记下这个副本要注意的事</source>
@@ -8376,7 +8364,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知区服</source>
-        <translation>不明なサービス地域</translation>
+        <translation>不明なリージョン</translation>
     </message>
     <message>
         <source>国服</source>
@@ -8392,15 +8380,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>保存后，成就进度 +1</source>
-        <translation>保存すると進捗 +1</translation>
+        <translation>保存するとアチーブメントの進捗 +1</translation>
     </message>
     <message>
         <source>保存后，成就进度 −1</source>
-        <translation>保存すると進捗 −1</translation>
+        <translation>保存するとアチーブメントの進捗 −1</translation>
     </message>
     <message>
         <source>成就进度不变</source>
-        <translation>進捗は変わりません</translation>
+        <translation>アチーブメントの進捗は変わりません</translation>
     </message>
     <message>
         <source>这条记录已删除，需要先恢复记录才能计入进度。</source>
@@ -8424,7 +8412,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这条导随已经计入进度，修改其他信息不会重复计数。</source>
-        <translation>このメンターはすでに進捗に加算済みです。ほかの情報を変更しても二重には数えません。</translation>
+        <translation>このメンタールーレットの記録はすでに進捗に加算されています。ほかの情報を変更しても二重には数えません。</translation>
     </message>
     <message>
         <source>这条记录还没有分配角色，不计入任何角色的进度。可在历史记录勾选后用「改角色」归属。</source>
@@ -8432,19 +8420,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这条通关记录将计入「未知区服」的单独进度，不计入国服、繁中服或国际服的导随成就。</source>
-        <translation>このクリア記録は「不明なサービス地域」の個別の進捗に加算され、中国版・繁体字中国語版・グローバル版のメンターのアチーブメントには加算されません。</translation>
+        <translation>このクリア記録は「不明なリージョン」の個別の進捗に加算され、中国版・繁体字中国語版・グローバル版のメンターのアチーブメントには加算されません。</translation>
     </message>
     <message>
         <source>这条通关记录将计入「未知区服」的单独进度，不计入国服、繁中服或国际服的导随成就。可在「副本与职业」一步选择区服。</source>
-        <translation>このクリア記録は「不明なサービス地域」の個別の進捗に加算され、中国版・繁体字中国語版・グローバル版のメンターのアチーブメントには加算されません。サービス地域は「コンテンツとジョブ」のステップで選べます。</translation>
+        <translation>このクリア記録は「不明なリージョン」の個別の進捗に加算され、中国版・繁体字中国語版・グローバル版のメンターのアチーブメントには加算されません。リージョンは「コンテンツとジョブ」のステップで選べます。</translation>
     </message>
     <message>
         <source>这条通关记录将计入%1 %2 次导随成就的进度。填完必填信息后保存生效。</source>
-        <translation>このクリア記録は%1のメンター %2 回のアチーブメントの進捗に加算されます。必須項目を入力して保存すると反映されます。</translation>
+        <translation>このクリア記録は、%1でメンタールーレットを %2 回クリアするアチーブメントの進捗に加算されます。必須項目を入力して保存すると反映されます。</translation>
     </message>
     <message>
         <source>这条通关记录将计入%1导随成就的进度。填完必填信息后保存生效。</source>
-        <translation>このクリア記録は%1のメンターのアチーブメントの進捗に加算されます。必須項目を入力して保存すると反映されます。</translation>
+        <translation>このクリア記録は、%1のメンタールーレットのアチーブメントの進捗に加算されます。必須項目を入力して保存すると反映されます。</translation>
     </message>
     <message>
         <source>尚未确认记录库连接，无法保存记录。请等待后台服务连接后重试。</source>
@@ -8476,7 +8464,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>退出/放弃</source>
-        <translation>途中退出</translation>
+        <translation>途中退出・ギブアップ</translation>
     </message>
     <message>
         <source>中途退出或队伍解散</source>
@@ -8600,7 +8588,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>令</source>
-        <translation>令</translation>
+        <translation>ギ</translation>
     </message>
     <message>
         <source>%1级</source>
@@ -8684,11 +8672,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>记录已保存，请重试图片</source>
-        <translation>記録は保存しました。画像を再試行してください</translation>
+        <translation>記録は保存済みです。画像の保存を再試行してください。</translation>
     </message>
     <message>
         <source>记录已保存，请重试心情和心得</source>
-        <translation>記録は保存済み。気分と感想をやり直してください</translation>
+        <translation>記録は保存済みです。気分と感想の保存を再試行してください。</translation>
     </message>
     <message>
         <source>关闭</source>
@@ -8708,11 +8696,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>重试图片</source>
-        <translation>画像を再試行</translation>
+        <translation>画像の保存を再試行</translation>
     </message>
     <message>
         <source>重试心情和心得</source>
-        <translation>気分と感想をやり直す</translation>
+        <translation>気分と感想の保存を再試行</translation>
     </message>
     <message>
         <source>原样重试</source>
@@ -8728,7 +8716,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目标起始次数已改变，请重新选择目标角色。</source>
-        <translation>移動先の開始時点の回数が変わりました。対象キャラクターを選び直してください。</translation>
+        <translation>移動先の記録開始前の回数が変わりました。対象キャラクターを選び直してください。</translation>
     </message>
     <message>
         <source>请选择目标区服的角色档案。</source>
@@ -8736,7 +8724,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>原角色成就 −1，%1 成就 +%2。</source>
-        <translation>元のキャラクターは −1、%1 は +%2。</translation>
+        <translation>アチーブメントの進捗：元のキャラクター −1、%1 +%2。</translation>
     </message>
     <message>
         <source>%1 成就 +%2。</source>
@@ -8760,7 +8748,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目标起始次数</source>
-        <translation>移動先の開始時点の回数</translation>
+        <translation>移動先の記録開始前の回数</translation>
     </message>
     <message>
         <source>请先保存区服与角色，再按目标区服更正副本。</source>
@@ -8807,7 +8795,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>新区服采证正在进行，结束后才能开始这一轮。</source>
-        <translation>新しい地域のデータ採取が進行中です。終了後にこのラウンドを開始できます。</translation>
+        <translation>新しいリージョンのデータ採取が進行中です。終了後にこのラウンドを開始できます。</translation>
     </message>
     <message>
         <source>软件正在记录，不能同时开始这一轮。请先退出游戏。</source>
@@ -8851,19 +8839,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这一轮会记录少数几种报文的内容，用来确定任务编号、副本和职业在报文里的位置。范围只限于这个游戏版本的候选档案里列出的报文；其中个别候选可能并不是我们以为的那一种，里面可能包含与你的角色有关的信息。文件只保存在这台电脑上，不会自动上传，由你决定是否发给维护者。</source>
-        <translation>このラウンドでは、ルーレット番号・コンテンツ・ジョブがメッセージ内のどこにあるかを特定するため、少数の種類のメッセージの内容を記録します。対象はこのゲームバージョンの候補プロファイルに記載されたメッセージに限られます。候補の一部は想定と異なる種類である可能性があり、あなたのキャラクターに関する情報が含まれることがあります。ファイルはこのコンピューターにのみ保存され、自動でアップロードされることはありません。メンテナーに送るかどうかはあなたが決められます。</translation>
+        <translation>このラウンドでは、ルーレット番号・コンテンツ・ジョブがメッセージ内のどこにあるかを特定するため、数種類の通信メッセージの内容を記録します。対象はこのゲームバージョンの候補プロファイルに記載されたメッセージに限られます。候補の一部は想定と異なる種類である可能性があり、あなたのキャラクターに関する情報が含まれることがあります。ファイルはこのコンピューターにのみ保存され、自動でアップロードされることはありません。メンテナーに送るかどうかはあなたが決められます。</translation>
     </message>
     <message>
         <source>导出的文件只包含这一轮的证据，其中也有软件读到的任务、职业和副本，以及你在这一轮中改过的答案。软件自己也会在本机保留这些报文内容最多 30 天，期间生成的数据库备份同样包含它们，删除那些备份即可清除。</source>
-        <translation>出力ファイルにはこの回の証拠のみが含まれます。そこには、アプリが読み取ったルーレット・ジョブ・コンテンツと、この回で変更した答えも含まれます。アプリ自体もこれらのパケットの内容をこの PC に最大 30 日間保存し、その間に作成されたデータベースのバックアップにも含まれます。それらのバックアップを削除すれば消去できます。</translation>
+        <translation>エクスポートするファイルには、アプリが読み取ったルーレット・ジョブ・コンテンツと、今回変更した回答を含む、このラウンドの証拠のみが含まれます。アプリもこれらの通信メッセージの内容をこの PC に最長 30 日間保存します。その間に作成されたデータベースのバックアップにも内容が残ります。バックアップ内のコピーを消すには、そのバックアップを削除してください。</translation>
     </message>
     <message>
         <source>我已了解并同意这一轮记录这些报文的内容</source>
-        <translation>このラウンドでこれらのメッセージの内容が記録されることを理解し、同意します</translation>
+        <translation>このラウンドでこれらの通信メッセージの内容が記録されることを理解し、同意します</translation>
     </message>
     <message>
         <source>现在启动游戏并登录角色，再依次完成下面四件事，每完成一件就勾上。游戏退出后软件会自动接着记录，重新启动游戏后不需要再点开始。</source>
-        <translation>ゲームを起動してログインし、下の 4 つを順番に行い、済んだものにチェックを入れてください。ゲームを終了してもアプリは記録を続けます。ゲームを再起動したあと、もう一度「開始」を押す必要はありません。</translation>
+        <translation>ゲームを起動してキャラクターでログインし、下の 4 つを順番に行い、済んだものにチェックを入れてください。ゲームを終了してもアプリは記録を続けます。ゲームを再起動したあと、もう一度「開始」を押す必要はありません。</translation>
     </message>
     <message>
         <source>软件识别到的情况</source>
@@ -8883,7 +8871,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已导出。文件只保存在这台电脑上，没有上传。请把下面两个文件私下发给维护者：</source>
-        <translation>エクスポートしました。ファイルはこのコンピューターにのみ保存され、アップロードはされていません。下の 2 つのファイルをメンテナーに個別に送ってください：</translation>
+        <translation>エクスポートしました。ファイルはこのコンピューターにのみ保存され、アップロードはされていません。下の 2 つのファイルを非公開でメンテナーに送ってください：</translation>
     </message>
     <message>
         <source>发给维护者以后可以删除这两个文件；软件自己记下的内容最多保留 30 天。</source>
@@ -8907,7 +8895,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>当前后台服务无法按轮次限定证据，请更新软件后重试。</source>
-        <translation>現在の収集サービスは証拠を回ごとに限定できません。アプリを更新してから再試行してください。</translation>
+        <translation>現在のバックグラウンドサービスでは証拠を 1 ラウンド分に限定できません。アプリを更新してから再試行してください。</translation>
     </message>
     <message>
         <source>待处理</source>
@@ -8915,11 +8903,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这次采证没有可确认的轮次，无法导出。可先结束这次采证，再开始新一轮。</source>
-        <translation>この収集の回を確認できないため、出力できません。いったん収集を終了し、新しい回を開始してください。</translation>
+        <translation>今回のデータ採取では対象のラウンドを確認できないため、エクスポートできません。いったん採取を終了してから、新しいラウンドを開始してください。</translation>
     </message>
     <message>
         <source>重新连接后台服务后，可继续结束并导出这一轮。</source>
-        <translation>収集サービスに再接続すると、この回を終了して出力できます。</translation>
+        <translation>バックグラウンドサービスに再接続すると、このラウンドを終了してエクスポートできます。</translation>
     </message>
     <message>
         <source>这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称；清空的项按没有核对处理。</source>
@@ -8927,27 +8915,27 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>重试结束并导出</source>
-        <translation>終了と出力を再試行</translation>
+        <translation>終了とエクスポートを再試行</translation>
     </message>
     <message>
         <source>结束采证</source>
-        <translation>収集を終了</translation>
+        <translation>データ採取を終了</translation>
     </message>
     <message>
         <source>最近一轮已经结束，可以导出这轮证据，也可以开始新一轮。</source>
-        <translation>直近の回は終了しています。証拠を出力するか、新しい回を開始できます。</translation>
+        <translation>直近のラウンドは終了しました。そのラウンドの証拠をエクスポートするか、新しいラウンドを開始できます。</translation>
     </message>
     <message>
         <source>开始新一轮</source>
-        <translation>新しい回を開始</translation>
+        <translation>新しいラウンドを開始</translation>
     </message>
     <message>
         <source>导出这一轮</source>
-        <translation>この回を出力</translation>
+        <translation>このラウンドをエクスポート</translation>
     </message>
     <message>
         <source>放弃本次导出</source>
-        <translation>保留中の出力を破棄</translation>
+        <translation>今回のエクスポートを取りやめる</translation>
     </message>
 </context>
 <context>
@@ -8979,10 +8967,6 @@ SHA256：%3</translation>
     <message>
         <source>重新确认</source>
         <translation>もう一度確認</translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>採取の操作に失敗しました：</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9017,11 +9001,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>没有导随资格时，用其他随机作对照</source>
-        <translation>メンターに参加できない場合は、比較用に別のルーレットで</translation>
+        <translation>メンタールーレットの参加資格がない場合は、比較のために別のルーレットを使ってください</translation>
     </message>
     <message>
         <source>事件标记</source>
-        <translation>出来事のマーク</translation>
+        <translation>イベントマーカー</translation>
     </message>
     <message>
         <source>漏按</source>
@@ -9029,11 +9013,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>事件发生后 3 秒内点。漏按的会自动记为「漏按」，不要事后补点。</source>
-        <translation>イベント発生から 3 秒以内に押してください。押し忘れは自動的に「押し忘れ」として記録され、後から追加はできません。</translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>採取の操作に失敗しました：</translation>
+        <translation>イベント発生から 3 秒以内に押してください。押し忘れた場合は自動的に「押し忘れ」として記録されます。後から押さないでください。</translation>
     </message>
     <message>
         <source>这一轮的情况</source>
@@ -9060,11 +9040,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>新区服采证</source>
-        <translation>新しい地域のデータ採取</translation>
+        <translation>新しいリージョンのデータ採取</translation>
     </message>
     <message>
         <source>角色识别采证</source>
-        <translation>キャラクター識別の採取</translation>
+        <translation>キャラクター識別用のデータ採取</translation>
     </message>
     <message>
         <source>核实能否区分你的不同角色 · 不新增正式记录</source>
@@ -9072,7 +9052,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>帮助适配其他区服 · 不新增正式记录</source>
-        <translation>他の地域への対応に協力 · 正式な記録は作りません</translation>
+        <translation>他のリージョンへの対応に協力 · 正式な記録は作りません</translation>
     </message>
     <message>
         <source>下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。</source>
@@ -9091,7 +9071,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>正在取证 · 可以登录了</source>
-        <translation>採取中 · ログインしてください</translation>
+        <translation>データ採取中 · ログインできます</translation>
     </message>
     <message>
         <source>没有录到数据，不会保存文件。</source>
@@ -9103,7 +9083,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>启动游戏后会自动开始取证，看到「正在取证」再登录。</source>
-        <translation>ゲームを起動すると自動で採取が始まります。「採取中」と表示されてからログインしてください。</translation>
+        <translation>ゲームを起動すると自動でデータ採取が始まります。「データ採取中」と表示されてからログインしてください。</translation>
     </message>
     <message>
         <source>如果提示重启，完全退出游戏后再重开。</source>
@@ -9116,10 +9096,6 @@ SHA256：%3</translation>
     <message>
         <source>停止采证</source>
         <translation>採取を停止</translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>採取の操作に失敗しました：</translation>
     </message>
     <message>
         <source>登录后报文会一直增加</source>
@@ -9198,11 +9174,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>版本、时间、区服、步骤、结论和计数已自动填好</source>
-        <translation>バージョン・時刻・地域・手順・結果・カウントは自動入力済み</translation>
+        <translation>バージョン・時刻・リージョン・手順・結果・カウントは自動入力済み</translation>
     </message>
     <message>
         <source>版本、时间、区服、标记和计数已自动填好</source>
-        <translation>バージョン・時刻・地域・マーク・カウントは自動入力済み</translation>
+        <translation>バージョン・時刻・リージョン・マーク・カウントは自動入力済み</translation>
     </message>
     <message>
         <source>已复制</source>
@@ -9214,7 +9190,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已复制回传说明，和两个文件一起发给维护者</source>
-        <translation>レポートをコピーしました。2 つのファイルと一緒にメンテナーへ送ってください</translation>
+        <translation>送付メモをコピーしました。2 つのファイルと一緒にメンテナーへ送ってください</translation>
     </message>
     <message>
         <source>已复制回传说明，粘贴到 ZIP 旁边的文字里就行</source>
@@ -9222,15 +9198,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>私下交给维护者：trace.jsonl、trace.jsonl.sha256 和这段说明。</source>
-        <translation>trace.jsonl、trace.jsonl.sha256 とこのレポートを、非公開でメンテナーに渡してください。</translation>
+        <translation>trace.jsonl、trace.jsonl.sha256 とこの送付メモを非公開でメンテナーに渡してください。</translation>
     </message>
     <message>
         <source>打包成一个 ZIP，私下交给维护者：采证文件、诊断 JSON、日志 collector-*.log（含几小段游戏主程序的指令字节）、截图和这段说明。</source>
-        <translation>採取ファイル・診断 JSON・ログ collector-*.log（ゲーム実行ファイルの機械語コードの短い断片を含みます）・スクリーンショット・このメモを 1 つの ZIP にまとめ、開発者に個別に送ってください。</translation>
+        <translation>採取ファイル・診断 JSON・ログ collector-*.log（ゲーム実行ファイルの機械語コードの短い断片を含みます）・スクリーンショット・このメモを 1 つの ZIP にまとめ、非公開でメンテナーに送ってください。</translation>
     </message>
     <message>
         <source>打包成一个 ZIP，私下交给维护者：采证文件、诊断 JSON、截图和这段说明。</source>
-        <translation>採取ファイル・診断 JSON・スクリーンショット・このメモを 1 つの ZIP にまとめ、開発者に個別に送ってください。</translation>
+        <translation>採取ファイル・診断 JSON・スクリーンショット・このメモを 1 つの ZIP にまとめ、非公開でメンテナーに送ってください。</translation>
     </message>
     <message>
         <source>不要附数据库、游戏程序或 DLL、账号密码和原始抓包；完整 trace 不要贴到公开 Issue。</source>
@@ -9254,7 +9230,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>预览只针对最近一轮，要在下一轮或重开软件前处理。确认后会复制摘要并打开 GitHub 提交页；也可以把复制的 JSON 存成文件一起回传，不必发 Issue。</source>
-        <translation>プレビューは最新の 1 回分だけが対象です。次の回や再起動の前に処理してください。確認すると要約をコピーして GitHub の送信ページを開きます。コピーした JSON をファイルとして保存し、Issue を立てずに一緒に送ることもできます。</translation>
+        <translation>プレビューの対象は直近の 1 回分のみです。次の回を始める前、またはアプリを再起動する前に確認してください。確認すると概要をコピーして GitHub の送信ページを開きます。コピーした JSON をファイルに保存し、Issue を作成せずに一緒に送ることもできます。</translation>
     </message>
     <message>
         <source>结论只说明这一轮读到的连接标识是否不同，不代表软件自动识别角色所用的登录标识；请把文件回传给维护者核对。</source>
@@ -9262,7 +9238,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>采证完成只代表拿到候选线索，仍需维护者验证。先回传一轮，确认可用后再补一轮。</source>
-        <translation>採取が終わっても候補の手がかりが得られただけで、開発者の確認が必要です。まず 1 回分を送り、使えると分かってからもう 1 回行ってください。</translation>
+        <translation>採取が終わっても候補の手がかりが得られただけで、メンテナーの確認が必要です。まず 1 回分を送り、使えると分かってからもう 1 回行ってください。</translation>
     </message>
     <message>
         <source>开始下一轮</source>
@@ -9273,15 +9249,15 @@ SHA256：%3</translation>
     <name>EvidenceSaveStep</name>
     <message>
         <source>打开所在目录</source>
-        <translation>フォルダーを開く</translation>
+        <translation>保存先フォルダーを開く</translation>
     </message>
     <message>
         <source>导出诊断报告</source>
-        <translation>レポートを書き出す</translation>
+        <translation>診断レポートを書き出す</translation>
     </message>
     <message>
         <source>打开日志目录</source>
-        <translation>ログを開く</translation>
+        <translation>ログフォルダーを開く</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9322,10 +9298,6 @@ SHA256：%3</translation>
     <message>
         <source>错误码：</source>
         <translation>エラーコード：</translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>採取の操作に失敗しました：</translation>
     </message>
     <message>
         <source>采证文件：%1</source>
@@ -9392,7 +9364,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>选择区服和网卡</source>
-        <translation>地域とアダプターを選ぶ</translation>
+        <translation>リージョンとアダプターを選ぶ</translation>
     </message>
     <message>
         <source>启动游戏，登录后确认数据可读</source>
@@ -9408,11 +9380,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>打包回传给维护者</source>
-        <translation>ZIP にまとめて開発者に送る</translation>
+        <translation>ZIP にまとめてメンテナーに送る</translation>
     </message>
     <message>
         <source>这一轮没有得出结论：前三步没有全部确认并读到数据。请退出游戏后重做一轮，每一步进入游戏后等十秒左右再确认。</source>
-        <translation>今回は結果が出ませんでした：最初の 3 手順がすべて確認され、読み取られたわけではありません。ゲームを終了してからもう一度やり直し、各手順ではゲームに入って 10 秒ほど待ってから確認してください。</translation>
+        <translation>今回は判定できませんでした。最初の 3 手順のうち、確認またはデータの読み取りができていない手順があります。ゲームを終了してからもう一度やり直し、各手順ではゲームに入って 10 秒ほど待ってから確認してください。</translation>
     </message>
     <message>
         <source>启动游戏，等到可以登录</source>
@@ -9428,15 +9400,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>国服 CN</source>
-        <translation>中国版 (CN)</translation>
+        <translation>中国版 CN</translation>
     </message>
     <message>
         <source>繁中服 TC</source>
-        <translation>繁体字版 (TC)</translation>
+        <translation>繁体字中国語版 TC</translation>
     </message>
     <message>
         <source>国际服 GLOBAL</source>
-        <translation>グローバル版 (GLOBAL)</translation>
+        <translation>グローバル版 GLOBAL</translation>
     </message>
     <message>
         <source>自动</source>
@@ -9444,31 +9416,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>自动选择（唯一推荐网卡）</source>
-        <translation>自動選択（推奨アダプターのみ）</translation>
-    </message>
-    <message>
-        <source>未命名适配器</source>
-        <translation>名前のないアダプター</translation>
-    </message>
-    <message>
-        <source>%1 · 推荐</source>
-        <translation>%1 · おすすめ</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · 推荐</source>
-        <translation>%1 · %2 · おすすめ</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>已选网卡不可用</source>
-        <translation>選択したアダプターは使用できません</translation>
-    </message>
-    <message>
-        <source>自动选择</source>
-        <translation>自動選択</translation>
+        <translation>自動選択（唯一のおすすめアダプター）</translation>
     </message>
     <message>
         <source>已进入游戏</source>
@@ -9608,7 +9556,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>校验文件，和上面同一目录</source>
-        <translation>チェックサム（同じフォルダー）</translation>
+        <translation>チェックサムファイル（上のファイルと同じフォルダー）</translation>
     </message>
     <message>
         <source>诊断报告 JSON</source>
@@ -9644,15 +9592,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>切换界面语言后，区服仍然正确</source>
-        <translation>表示言語を切り替えても地域が正しい</translation>
+        <translation>表示言語を切り替えてもリージョンが正しい</translation>
     </message>
     <message>
         <source>各区服的成就分开显示，设置互不影响</source>
-        <translation>地域ごとのアチーブメントが別々に表示され、設定が互いに影響しない</translation>
+        <translation>リージョンごとのアチーブメントが別々に表示され、設定が互いに影響しない</translation>
     </message>
     <message>
         <source>手动补录能找到对应区服的副本</source>
-        <translation>手動入力でその地域のコンテンツが見つかる</translation>
+        <translation>手動入力でそのリージョンのコンテンツが見つかる</translation>
     </message>
     <message>
         <source>已跳过</source>
@@ -9668,7 +9616,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>【导随记录器 · 角色识别采证回报】</source>
-        <translation>【メンター記録 · キャラクター識別の採取レポート】</translation>
+        <translation>【メンターレコーダー · キャラクター識別用のデータ採取レポート】</translation>
     </message>
     <message>
         <source>步骤：%1</source>
@@ -9688,7 +9636,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>【导随记录器 · 新区服采证回报】</source>
-        <translation>【メンター記録 · 新しい地域の採取レポート】</translation>
+        <translation>【メンターレコーダー · 新しいリージョンのデータ採取レポート】</translation>
     </message>
     <message>
         <source>软件版本：%1</source>
@@ -9712,7 +9660,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服设置 / 网卡：%1 · %2</source>
-        <translation>地域設定 / アダプター：%1 · %2</translation>
+        <translation>リージョン設定 / アダプター：%1 · %2</translation>
     </message>
     <message>
         <source>加速器或 VPN：%1</source>
@@ -9836,7 +9784,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>正在取证</source>
-        <translation>採取中</translation>
+        <translation>データ採取中</translation>
     </message>
     <message>
         <source>还没有收到报文</source>
@@ -9902,10 +9850,6 @@ SHA256：%3</translation>
         <translation>終了した。再確認</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>採取の操作に失敗しました：</translation>
-    </message>
-    <message>
         <source>错误码：</source>
         <translation>エラーコード：</translation>
     </message>
@@ -9915,7 +9859,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>当前正在正式记录，不能切换为采证。已有版本的校准核实请用「工具 › 共享校准证据」。</source>
-        <translation>現在は正式な記録中のため、データ採取には切り替えられません。既知バージョンのキャリブレーション確認は「ツール › 共有キャリブレーションの証拠」を使ってください。</translation>
+        <translation>現在は正式な記録中のため、データ採取には切り替えられません。既知のゲームバージョンの校正を確認するには「ツール › 校正の証拠を共有」を使ってください。</translation>
     </message>
     <message>
         <source>Trace：%1
@@ -9931,7 +9875,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>新区服适配</source>
-        <translation>新しい地域への対応</translation>
+        <translation>新しいリージョンへの対応</translation>
     </message>
     <message>
         <source>角色识别</source>
@@ -9943,11 +9887,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>帮助适配尚未支持的区服：排一把随机，按事件标记。</source>
-        <translation>まだ対応していない地域への対応に協力します。ルーレットを 1 回申請し、出来事ごとにマークします。</translation>
+        <translation>まだ対応していないリージョンへの対応に協力します。ルーレットを 1 回申請し、出来事ごとにマークします。</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>地域</translation>
+        <translation>リージョン</translation>
     </message>
     <message>
         <source>和界面语言分开设置；监听或采证期间不能修改</source>
@@ -10038,7 +9982,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服设置：%1</source>
-        <translation>地域設定：%1</translation>
+        <translation>リージョン設定：%1</translation>
     </message>
 </context>
 <context>
@@ -10068,7 +10012,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>切换前台窗口不影响记录。选择另一个游戏会停止记录当前游戏，进行中的导随会标为中断。</source>
-        <translation>前面のウィンドウを切り替えても記録には影響しません。別のゲームを選ぶと現在のゲームの記録を停止し、進行中のメンターは中断として記録されます。</translation>
+        <translation>前面のウィンドウを切り替えても記録には影響しません。別のゲームを選ぶと現在のゲームの記録を停止し、進行中のメンタールーレットは中断として記録されます。</translation>
     </message>
     <message>
         <source>取消选择</source>
@@ -10103,7 +10047,7 @@ SHA256：%3</translation>
     <name>GraphsTrendChart</name>
     <message>
         <source>%1 · %2 次</source>
-        <translation>%1 · %2 回</translation>
+        <translation>%1 · クリア %2 回</translation>
     </message>
 </context>
 <context>
@@ -10114,7 +10058,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>勾选的记录来自不同区服，只能一起改为「未分配」。要改到某个角色，请先按区服筛选，再勾选那个区服的记录。</source>
-        <translation>チェックした記録は複数の地域にまたがっているため、まとめて「未割り当て」にすることしかできません。キャラクターに割り当てるには、先に地域で絞り込み、その地域の記録だけをチェックしてください。</translation>
+        <translation>チェックした記録は複数のリージョンにまたがっているため、まとめて「未割り当て」にすることしかできません。キャラクターに割り当てるには、先にリージョンで絞り込み、そのリージョンの記録だけをチェックしてください。</translation>
     </message>
     <message>
         <source>记录改到哪个角色名下，就计入哪个角色的进度。各角色的起始次数不会跟着变，需要时请到「设置 › 成就」分别修改。</source>
@@ -10196,7 +10140,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>按匹配时间</source>
-        <translation>マッチング時刻で絞り込み</translation>
+        <translation>マッチ時刻で絞り込み</translation>
     </message>
     <message>
         <source>开始日期</source>
@@ -10239,7 +10183,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。</source>
-        <translation>コンテンツ名、ジョブ名、メモのキーワードで検索します。右側の日付とリージョンで絞り込めます。</translation>
+        <translation>コンテンツ名、ジョブ名、備考のキーワードで検索します。右側の日付とリージョンで絞り込めます。</translation>
     </message>
     <message>
         <source>组合类型、职业和结果等条件。找不到预期记录时，先检查筛选条件。</source>
@@ -10263,7 +10207,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>迁移区服</source>
-        <translation>サーバー地域を移行</translation>
+        <translation>記録を別のリージョンに移行</translation>
     </message>
     <message>
         <source>中途加入</source>
@@ -10401,7 +10345,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>退出/放弃</source>
-        <translation>途中退出</translation>
+        <translation>途中退出・ギブアップ</translation>
     </message>
     <message>
         <source>进本前取消</source>
@@ -10553,15 +10497,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>收起全部心得</source>
-        <translation>メモをすべて閉じる</translation>
+        <translation>感想をすべて折りたたむ</translation>
     </message>
     <message>
         <source>展开全部心得</source>
-        <translation>メモをすべて展開</translation>
+        <translation>感想をすべて展開</translation>
     </message>
     <message>
         <source>每条心得显示前 %1 行；点某一行的“有笔记”查看全文。</source>
-        <translation>各メモの最初の %1 行を表示します。全文は行の「メモあり」をクリックしてください。</translation>
+        <translation>各感想の最初の %1 行を表示します。全文を読むには、その行の「メモあり」をクリックしてください。</translation>
     </message>
     <message>
         <source>保存本页为图片</source>
@@ -10569,7 +10513,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>把这一页的记录保存成一张 PNG 图片；已展开的心得会完整显示。</source>
-        <translation>このページの記録を 1 枚の PNG 画像として保存します。展開中のメモは全文が入ります。</translation>
+        <translation>このページの記録を 1 枚の PNG 画像として保存します。展開中の感想は全文が表示されます。</translation>
     </message>
     <message>
         <source>完成</source>
@@ -10645,11 +10589,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>确认删除</source>
-        <translation>削除する</translation>
+        <translation>削除を確定</translation>
     </message>
     <message>
         <source>搜索副本、职业、备注</source>
-        <translation>コンテンツ・ジョブ・メモを検索</translation>
+        <translation>コンテンツ・ジョブ・備考を検索</translation>
     </message>
     <message>
         <source>标记 · %1</source>
@@ -10692,7 +10636,7 @@ SHA256：%3</translation>
     <name>HistoryRegionFilter</name>
     <message>
         <source>全部区服</source>
-        <translation>すべてのサービス地域</translation>
+        <translation>すべてのリージョン</translation>
     </message>
     <message>
         <source>国服 CN</source>
@@ -10708,7 +10652,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>记录区服</source>
-        <translation>記録のサービス地域</translation>
+        <translation>記録のリージョン</translation>
     </message>
     <message>
         <source>区服</source>
@@ -10716,7 +10660,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未适配区服可协助采证</source>
-        <translation>未対応地域の証跡収集に協力</translation>
+        <translation>未対応リージョンの証跡収集に協力</translation>
     </message>
     <message>
         <source>帮助适配</source>
@@ -10735,11 +10679,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>请选择目标区服</source>
-        <translation>移行先の地域を選択</translation>
+        <translation>移行先のリージョンを選択</translation>
     </message>
     <message>
         <source>目标区服</source>
-        <translation>移行先の地域</translation>
+        <translation>移行先のリージョン</translation>
     </message>
     <message>
         <source>请选择目标角色</source>
@@ -10751,19 +10695,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
-        <translation>「設定 › アチーブメント」でこの地域のキャラクターを追加できます。</translation>
+        <translation>移行先のリージョンにキャラクターがいません。「設定 › アチーブメント」で追加できます。</translation>
     </message>
     <message>
         <source>来源角色的起始次数不会变化。这些记录导入时如果已从来源的起始次数中扣除，迁移后请到「设置 › 成就」自行调整。</source>
-        <translation>移行元キャラクターの開始回数は変わりません。これらの記録をインポートしたときに移行元の開始回数から差し引いていた場合は、移行後に「設定 › アチーブメント」でご自身で調整してください。</translation>
+        <translation>移行元キャラクターの記録開始前の回数は変わりません。インポート時にこれらの記録の分をその回数から差し引いた場合は、移行後に「設定 › アチーブメント」でご自身で調整してください。</translation>
     </message>
     <message>
         <source>%1 条通关将计入目标角色。目标角色的起始次数为 %2。</source>
-        <translation>移行先のキャラクターに %1 回のクリアが加算されます。開始回数は %2 回です。</translation>
+        <translation>移行先のキャラクターに %1 回のクリアが加算されます。このキャラクターの記録開始前の回数は %2 回です。</translation>
     </message>
     <message>
         <source>已包含在起始次数中的通关数（0–%1）</source>
-        <translation>開始回数に含まれるクリア数（0～%1）</translation>
+        <translation>記録開始前の回数に含まれるクリア数（0～%1）</translation>
     </message>
     <message>
         <source>已包含的通关数</source>
@@ -10771,7 +10715,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目标起始次数变为 %1，目标成就进度增加 %2。来源起始次数保持原值。</source>
-        <translation>移行先の開始回数は %1 回になり、進捗は %2 回増えます。移行元の開始回数は変わりません。</translation>
+        <translation>移行先の記録開始前の回数は %1 回になり、アチーブメントの進捗は %2 回増えます。移行元の記録開始前の回数は変わりません。</translation>
     </message>
     <message>
         <source>预览</source>
@@ -10814,11 +10758,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>收起心得</source>
-        <translation>メモを折りたたむ</translation>
+        <translation>感想を折りたたむ</translation>
     </message>
     <message>
         <source>展开心得</source>
-        <translation>メモを展開</translation>
+        <translation>感想を展開</translation>
     </message>
 </context>
 <context>
@@ -10882,7 +10826,7 @@ SHA256：%3</translation>
     <name>ImportRecordsDialog</name>
     <message>
         <source>全选整批可导入</source>
-        <translation>全ページを選択</translation>
+        <translation>今回インポートできる記録をすべて選択</translation>
     </message>
     <message>
         <source>上一页</source>
@@ -10926,7 +10870,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知区服</source>
-        <translation>不明なサービス地域</translation>
+        <translation>不明なリージョン</translation>
     </message>
     <message>
         <source>国服</source>
@@ -10950,7 +10894,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>离开 / 放弃</source>
-        <translation>途中退出</translation>
+        <translation>途中退出・ギブアップ</translation>
     </message>
     <message>
         <source>进本前取消</source>
@@ -11058,7 +11002,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>把以前记在别处的导随记录搬进来。导入前可以逐条核对，确认后才写入历史记录。</source>
-        <translation>ほかの場所に残してきたメンターの記録を取り込みます。インポート前に1件ずつ確認でき、確認してから履歴に書き込みます。</translation>
+        <translation>ほかの場所に残したメンタールーレットの記録を取り込みます。インポート前に 1 件ずつ確認でき、確認してから履歴に書き込みます。</translation>
     </message>
     <message>
         <source>%1 张截图 · %2 条记录</source>
@@ -11212,7 +11156,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>记录区服</source>
-        <translation>記録のサービス地域</translation>
+        <translation>記録のリージョン</translation>
     </message>
     <message>
         <source>繁中服截图识别尚未验收，请对照原图逐项确认；副本候选仅使用繁中服目录。</source>
@@ -11264,7 +11208,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>此时间按所选地区的时区读取，不代表实际匹配、进本或结束时间。</source>
-        <translation>この時刻は選んだ地域のタイムゾーンで解釈しており、実際のマッチ・突入・終了の時刻ではありません。</translation>
+        <translation>この時刻は選んだ地域のタイムゾーンで読み取ります。実際のマッチ時刻、突入時刻、終了時刻を示すものではありません。</translation>
     </message>
     <message>
         <source>结果</source>
@@ -11284,7 +11228,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>匹配时间</source>
-        <translation>マッチング時刻</translation>
+        <translation>マッチ時刻</translation>
     </message>
     <message>
         <source>例如 2026-10-08 18:00</source>
@@ -11316,7 +11260,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导入的记录会记在各区服的当前角色名下，起始次数也从当前角色扣除。要导入其他角色的记录，请先在总览把它设为当前角色；导入后也可以在历史记录里用「改角色」调整。</source>
-        <translation>インポートした記録は各サービス地域の現在のキャラクターに記録され、記録開始前の回数もそのキャラクターから差し引かれます。別のキャラクターの記録をインポートするには、先に概要でそのキャラクターを現在のキャラクターにしてください。インポート後に履歴の「キャラクターを変更」で調整することもできます。</translation>
+        <translation>インポートした記録は各リージョンの現在のキャラクターに割り当てられます。回数を差し引く場合は、そのキャラクターの記録開始前の回数から差し引きます。別のキャラクターの記録をインポートするには、先に「概要」でそのキャラクターを現在のキャラクターに設定してください。インポート後に履歴の「キャラクターを変更」で調整することもできます。</translation>
     </message>
     <message>
         <source>未包含：照常加在起始次数之上</source>
@@ -11376,7 +11320,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>选择文件 / 多张截图</source>
-        <translation>ファイルを選ぶ（複数可）</translation>
+        <translation>ファイルまたは複数のスクリーンショットを選択</translation>
     </message>
     <message>
         <source>粘贴截图或表格</source>
@@ -11401,7 +11345,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>来源没有注明区服的记录归入的区服</source>
-        <translation>ソースにサーバー地域の記載がない記録の振り分け先</translation>
+        <translation>ソースにリージョンの記載がない記録の振り分け先</translation>
     </message>
     <message>
         <source>中国大陆来源通常使用北京时间，不会填补游戏进出时间。</source>
@@ -11409,7 +11353,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>来源没有注明区服或注明为未知区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。</source>
-        <translation>ソースに地域の記載がない記録や「不明なサービス地域」と記載された記録は、ここで選んだ地域に振り分けられます。スクリーンショットから読み取った記録は常に中国版になります。読み込み後も 1 件ずつ、またはまとめて変更できます。</translation>
+        <translation>ソースにリージョンの記載がない記録や「不明なリージョン」と記載された記録は、ここで選んだリージョンに振り分けられます。スクリーンショットから読み取った記録は常に中国版になります。読み込み後も 1 件ずつ、またはまとめて変更できます。</translation>
     </message>
     <message>
         <source>自定义时区</source>
@@ -11493,7 +11437,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>记录日期只表示原记录的时间，不会用来补填匹配、进本或结束时间。</source>
-        <translation>記録日は元の記録の日時を表すだけで、マッチ・突入・終了の時刻の補完には使いません。</translation>
+        <translation>記録日は元の記録の日時を表すだけで、マッチ時刻、突入時刻、終了時刻の補完には使いません。</translation>
     </message>
     <message>
         <source>取消</source>
@@ -11565,35 +11509,35 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>进入方式</source>
-        <translation>参加方法</translation>
+        <translation>参加形態</translation>
     </message>
     <message>
         <source>未提供进入方式时保留未知，不会自动当作正常进入。</source>
-        <translation>参加方法が未記録の場合は不明のまま扱い、最初からの参加には数えません。</translation>
+        <translation>参加形態が未記録の場合は不明のまま扱い、最初からの参加には数えません。</translation>
     </message>
     <message>
         <source>勾选记录中有 %1 条通关会计入各自区服的进度。它们已包含在对应区服的起始次数中吗？</source>
-        <translation>選択した %1 件のクリアが、それぞれのサービス地域の進捗に加算されます。これらは各地域の開始時の回数に含まれていますか？</translation>
+        <translation>選択した記録のうち %1 件のクリアが、それぞれのリージョンの進捗に加算されます。これらは各リージョンの記録開始前の回数に含まれていますか？</translation>
     </message>
     <message>
         <source>已包含：按区服扣除已计入的次数</source>
-        <translation>含まれる：各サービス地域で重複分を差し引く</translation>
+        <translation>含まれる：各リージョンで重複分を差し引く</translation>
     </message>
     <message>
         <source>%1：起始次数 %2，扣除 %3 次后为 %4；本次计入 %5 条通关。</source>
-        <translation>%1：開始時の回数 %2 から %3 回を引いて %4 回になります。今回 %5 件のクリアを加算します。</translation>
+        <translation>%1：記録開始前の回数 %2 回から %3 回を差し引くと %4 回になります。今回 %5 件のクリアを加算します。</translation>
     </message>
     <message>
         <source>%1：保留起始次数 %2，本次另计 %3 条通关。</source>
-        <translation>%1：開始時の回数 %2 を維持し、今回 %3 件のクリアを加算します。</translation>
+        <translation>%1：記録開始前の回数は %2 回のまま、今回 %3 件のクリアを加算します。</translation>
     </message>
     <message>
         <source>进入方式列名</source>
-        <translation>参加方法の列名</translation>
+        <translation>参加形態の列名</translation>
     </message>
     <message>
         <source>原表进入方式列名</source>
-        <translation>元の表の参加方法の列名</translation>
+        <translation>元の表の参加形態の列名</translation>
     </message>
     <message>
         <source>进入方式可填“正常”或“中途”，留空为未知。</source>
@@ -11628,7 +11572,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>逐行对比职业的次数、中途加入、完成率和平均耗时。点击职业行可回看具体场次。</source>
-        <translation>ジョブ別の回数、途中参加、完了率、平均時間を比較できます。行を押すと該当する記録が開きます。</translation>
+        <translation>ジョブ別の回数、途中参加、クリア率、平均時間を比較できます。行を押すと該当する記録が開きます。</translation>
     </message>
     <message>
         <source>职业统计</source>
@@ -11680,18 +11624,18 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导随次数</source>
-        <translation>メンター回数</translation>
+        <translation>メンタールーレットの回数</translation>
     </message>
     <message>
         <source>还没有导随记录</source>
-        <translation>メンターの記録はまだありません</translation>
+        <translation>メンタールーレットの記録はまだありません</translation>
     </message>
 </context>
 <context>
     <name>Main</name>
     <message>
         <source>检查捕获状态，补录场次，查看成就进度</source>
-        <translation>キャプチャの確認、手動記録、達成状況</translation>
+        <translation>キャプチャ状態の確認、過去の記録の追加、アチーブメントの進捗確認</translation>
     </message>
     <message>
         <source>筛选场次、查看详情和导出记录</source>
@@ -11707,7 +11651,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>查看职能分布，对比各职业完成率</source>
-        <translation>ロール別の割合とジョブ別の完遂率を比較</translation>
+        <translation>ロール別の割合を確認し、ジョブ別のクリア率を比較</translation>
     </message>
     <message>
         <source>排查自动记录问题，导出诊断报告</source>
@@ -11715,7 +11659,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>调整界面、语音播报和成就目标</source>
-        <translation>外観、音声通知、アチーブメント目標の設定</translation>
+        <translation>画面表示、音声読み上げ、アチーブメント目標の設定</translation>
     </message>
     <message>
         <source>切换到 GitCode 下载？</source>
@@ -11747,7 +11691,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>我知道了</source>
-        <translation>OK</translation>
+        <translation>確認しました</translation>
     </message>
     <message>
         <source>自动监听中</source>
@@ -11755,7 +11699,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>读不到游戏数据</source>
-        <translation>データ読み取り不可</translation>
+        <translation>ゲームデータを読み取れません</translation>
     </message>
     <message>
         <source>等待游戏</source>
@@ -11819,7 +11763,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>确认删除</source>
-        <translation>削除する</translation>
+        <translation>削除を確定</translation>
     </message>
     <message>
         <source>刚刚完成</source>
@@ -11827,7 +11771,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>确认表示你已核对这条记录。结果不会被改写，只会取消“待复核”标记，并记入修改记录。要改成“通关”或“离开”，请用“手动修正”填写结果。</source>
-        <translation>確認すると、この記録をチェックしたことになります。結果は書き換えず、「要確認」のマークを外して変更履歴に記録するだけです。「クリア」や「退出」に変えたい場合は、「手動で修正」で結果を入力してください。</translation>
+        <translation>確認すると、この記録をチェックしたことになります。結果は書き換えず、「要確認」のマークを外して変更履歴に記録するだけです。「クリア」や「途中退出・ギブアップ」に変えたい場合は、「手動で修正」で結果を入力してください。</translation>
     </message>
     <message>
         <source>核对并启用</source>
@@ -11855,7 +11799,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>打开新区服采证</source>
-        <translation>新しい地域のデータ採取を開く</translation>
+        <translation>新しいリージョンのデータ採取を開く</translation>
     </message>
     <message>
         <source>自动记录已恢复，可以继续自动记录。</source>
@@ -11961,7 +11905,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已收起到待处理，记录和草稿已保留</source>
-        <translation>要確認に移しました。記録と下書きは残っています</translation>
+        <translation>「要対応」に移しました。記録と下書きは残っています。</translation>
     </message>
     <message>
         <source>原因</source>
@@ -11989,7 +11933,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>解锁浮窗</source>
-        <translation>ロック解除</translation>
+        <translation>オーバーレイのロックを解除</translation>
     </message>
     <message>
         <source>统计浮窗</source>
@@ -12024,7 +11968,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已选 %1 项</source>
-        <translation>%1 項目を選択中</translation>
+        <translation>%1 件選択中</translation>
     </message>
     <message>
         <source>可多选</source>
@@ -12247,7 +12191,7 @@ SHA256：%3</translation>
     <name>OverlayCurrentDutyModule</name>
     <message>
         <source>当前副本</source>
-        <translation>コンテンツ</translation>
+        <translation>現在のコンテンツ</translation>
     </message>
     <message>
         <source>已匹配</source>
@@ -12319,7 +12263,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已匹配导随，等待进本</source>
-        <translation>メンターがマッチ、突入待ち</translation>
+        <translation>メンタールーレットのマッチング成立、突入待ち</translation>
     </message>
     <message>
         <source>已进入副本 · %1 · %2</source>
@@ -12440,11 +12384,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>当前阶段待识别</source>
-        <translation>現在の段階を確認中</translation>
+        <translation>現在のフェーズを判定中</translation>
     </message>
     <message>
         <source>当前阶段暂无提醒或宏。</source>
-        <translation>この段階のリマインダーやマクロはありません。</translation>
+        <translation>このフェーズのリマインダーやマクロはありません。</translation>
     </message>
     <message>
         <source>提醒与宏</source>
@@ -12674,11 +12618,11 @@ SHA256：%3</translation>
     <name>RecordRegionSelector</name>
     <message>
         <source>全部区服</source>
-        <translation>すべてのサービス地域</translation>
+        <translation>すべてのリージョン</translation>
     </message>
     <message>
         <source>记录区服</source>
-        <translation>記録のサービス地域</translation>
+        <translation>記録のリージョン</translation>
     </message>
 </context>
 <context>
@@ -12692,7 +12636,7 @@ SHA256：%3</translation>
     <name>RecordingWarningWindow</name>
     <message>
         <source>导随记录器 · 自动记录已恢复</source>
-        <translation>メンタールーレット記録 · 自動記録が復旧しました</translation>
+        <translation>メンターレコーダー · 自動記録が復旧しました</translation>
     </message>
     <message>
         <source>自动记录已恢复</source>
@@ -12704,11 +12648,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导随记录器 · 自动记录暂不可用</source>
-        <translation>メンタールーレット記録 · 自動記録を利用できません</translation>
+        <translation>メンターレコーダー · 現在、自動記録を利用できません</translation>
     </message>
     <message>
         <source>自动记录暂不可用</source>
-        <translation>自動記録を利用できません</translation>
+        <translation>現在、自動記録を利用できません</translation>
     </message>
     <message>
         <source>恢复前，副本可能无法自动记录。后台仍会继续尝试恢复。</source>
@@ -12716,7 +12660,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>查看诊断</source>
-        <translation>診断を確認</translation>
+        <translation>診断を見る</translation>
     </message>
     <message>
         <source>我知道了</source>
@@ -12742,7 +12686,7 @@ SHA256：%3</translation>
     <name>RecoveryReminderWindow</name>
     <message>
         <source>导随记录器 · 本次记录待处理</source>
-        <translation>メンターレコーダー · 今回の記録を確認</translation>
+        <translation>メンターレコーダー · 今回の記録は要対応です</translation>
     </message>
 </context>
 <context>
@@ -12804,11 +12748,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>本次导随结果</source>
-        <translation>今回のメンターの結果</translation>
+        <translation>今回のメンタールーレットの結果</translation>
     </message>
     <message>
         <source>导随笔记</source>
-        <translation>メンターメモ</translation>
+        <translation>メンタールーレットのメモ</translation>
     </message>
     <message>
         <source>本次职业（未自动识别，可补录）</source>
@@ -12816,7 +12760,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>《%1》通关了吗？软件尚未确认本次结果，只有你确认“通关”后这一次才会计入导随次数。</source>
-        <translation>「%1」はクリアしましたか？アプリは今回の結果をまだ確認できていません。「クリア」と確認した場合のみ、この1回がメンター回数に加算されます。</translation>
+        <translation>「%1」はクリアしましたか？アプリは今回の結果をまだ確認できていません。「クリア」と確認した場合のみ、メンタールーレットの回数に 1 回加算されます。</translation>
     </message>
     <message>
         <source>通关</source>
@@ -12824,7 +12768,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>退出 / 放弃</source>
-        <translation>途中退出 / ギブアップ</translation>
+        <translation>途中退出・ギブアップ</translation>
     </message>
     <message>
         <source>稍后再说</source>
@@ -12872,7 +12816,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>记下这次导随的感想：新人表现、机制提醒、想对自己说的话……</source>
-        <translation>今回のメンターの感想をどうぞ。初心者の様子、ギミックの声かけ、自分へのひと言など……</translation>
+        <translation>今回のメンタールーレットの感想をどうぞ。初心者の様子、ギミックの注意点、自分へのひと言など……</translation>
     </message>
     <message>
         <source>粘贴图片</source>
@@ -12988,7 +12932,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>拖动排序</source>
-        <translation>ドラッグして並べ替え</translation>
+        <translation>ドラッグで並べ替え</translation>
     </message>
     <message>
         <source>拖动排序，也可按 ↑ 或 ↓ 移动</source>
@@ -13111,7 +13055,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知副本</source>
-        <translation>コンテンツ不明</translation>
+        <translation>不明なコンテンツ</translation>
     </message>
     <message>
         <source>时间未知</source>
@@ -13119,7 +13063,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知职业</source>
-        <translation>ジョブ不明</translation>
+        <translation>不明なジョブ</translation>
     </message>
 </context>
 <context>
@@ -13152,11 +13096,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>搜索心得正文、副本、职业或备注。刚写下的关键词也能帮你找回那一场。</source>
-        <translation>感想の本文、コンテンツ名、ジョブ名、メモを検索できます。覚えている一言から記録を探せます。</translation>
+        <translation>感想の本文、コンテンツ名、ジョブ名、備考を検索できます。書き留めたキーワードを手がかりに、その回の記録を探せます。</translation>
     </message>
     <message>
         <source>选取日期范围，再按职业或副本类型筛选。更改筛选前请先确认是否要保留当前选择。</source>
-        <translation>期間を指定し、ジョブや種類で絞り込みます。条件を変更すると選択が解除される場合があります。</translation>
+        <translation>期間を指定し、ジョブやコンテンツの種類で絞り込みます。条件を変更する前に、現在の選択を残すかどうか確認してください。</translation>
     </message>
     <message>
         <source>在最新和最早的心得之间切换排序，方便从头回顾或查看最近的记录。</source>
@@ -13228,7 +13172,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>全部类型</source>
-        <translation>全種類</translation>
+        <translation>すべての種類</translation>
     </message>
     <message>
         <source>清除筛选</source>
@@ -13368,7 +13312,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>我知道了</source>
-        <translation>OK</translation>
+        <translation>確認しました</translation>
     </message>
     <message>
         <source>%1 %2 项</source>
@@ -13454,29 +13398,29 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>结束后自动询问：开</source>
-        <translation>終了後に確認：オン</translation>
+        <translation>終了後に自動で尋ねる：オン</translation>
     </message>
     <message>
         <source>结束后自动询问：关</source>
-        <translation>終了後に確認：オフ</translation>
+        <translation>終了後に自動で尋ねる：オフ</translation>
     </message>
     <message>
         <source>通关后提醒记笔记：开</source>
-        <translation>クリア後の感想リマインド：オン</translation>
+        <translation>クリア後にメモを促す：オン</translation>
     </message>
     <message>
         <source>通关后提醒记笔记：关</source>
-        <translation>クリア後の感想リマインド：オフ</translation>
+        <translation>クリア後にメモを促す：オフ</translation>
     </message>
     <message>
         <source>只有确认「通关」才计入导随次数。
 收起后草稿保留，可从浮窗「待处理」继续。</source>
-        <translation>「クリア」と確認した記録だけが回数に加算されます。
-閉じても下書きは残り、オーバーレイの「要確認」から再開できます。</translation>
+        <translation>「クリア」と確認した記録だけがメンタールーレットの回数に加算されます。
+閉じても下書きは残り、オーバーレイの「要対応」から再開できます。</translation>
     </message>
     <message>
         <source>收起到待处理，稍后再确认</source>
-        <translation>要確認に移して、あとで確認</translation>
+        <translation>「要対応」に移して、あとで確認</translation>
     </message>
     <message>
         <source>这条记录已删除或暂时无法读取。草稿仍可复制，当前不能提交。</source>
@@ -13538,7 +13482,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>退出 / 放弃 · 不计入导随次数</source>
-        <translation>離脱・放棄 · 回数に加算しない</translation>
+        <translation>途中退出・ギブアップ · 回数に加算しない</translation>
     </message>
     <message>
         <source>稍后</source>
@@ -13554,7 +13498,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已记为退出 / 放弃，不计入</source>
-        <translation>離脱・放棄として記録（加算なし）</translation>
+        <translation>途中退出・ギブアップとして記録（加算なし）</translation>
     </message>
     <message>
         <source>顺利</source>
@@ -13760,7 +13704,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知区服</source>
-        <translation>不明なサービス地域</translation>
+        <translation>不明なリージョン</translation>
     </message>
     <message>
         <source>未分配</source>
@@ -13772,7 +13716,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>サービス地域</translation>
+        <translation>リージョン</translation>
     </message>
     <message>
         <source>角色</source>
@@ -13856,7 +13800,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这次导随还没有写笔记。</source>
-        <translation>このメンターにはまだメモがありません。</translation>
+        <translation>今回のメンタールーレットにはまだメモがありません。</translation>
     </message>
     <message>
         <source>编辑笔记</source>
@@ -13900,7 +13844,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>修改记录暂时读不出来。</source>
-        <translation>編集履歴を読み込めません。</translation>
+        <translation>現在、変更履歴を読み込めません。</translation>
     </message>
     <message>
         <source>重试</source>
@@ -13930,7 +13874,7 @@ SHA256：%3</translation>
     <name>RunWizardDutyStep</name>
     <message>
         <source>记录区服</source>
-        <translation>記録のサービス地域</translation>
+        <translation>記録のリージョン</translation>
     </message>
     <message>
         <source>副本</source>
@@ -13983,19 +13927,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目标角色</source>
-        <translation>移動先のキャラクター</translation>
+        <translation>対象キャラクター</translation>
     </message>
     <message>
         <source>请选择目标角色</source>
-        <translation>移動先のキャラクターを選択</translation>
+        <translation>対象キャラクターを選択</translation>
     </message>
     <message>
         <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
-        <translation>移動先のリージョンにキャラクターがありません。設定 › アチーブメントで追加できます。</translation>
+        <translation>対象のリージョンにキャラクターがいません。「設定 › アチーブメント」で追加できます。</translation>
     </message>
     <message>
         <source>该场通关已包含在目标起始次数（%1）中</source>
-        <translation>このコンプリートは移動先の開始時点の回数（%1）に含まれています</translation>
+        <translation>このクリアは対象キャラクターの記録開始前の回数（%1）に含まれています</translation>
     </message>
 </context>
 <context>
@@ -14010,7 +13954,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>计入导随成就进度</source>
-        <translation>メンターのアチーブメント進捗に加算</translation>
+        <translation>メンタールーレットのアチーブメント進捗に加算</translation>
     </message>
     <message>
         <source>这条记录还没有分配角色，分配给角色后才计入该角色的进度。
@@ -14208,7 +14152,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>界面里的职业、职能、副本类型图标，提醒中显示的 53 种状态效果图标，以及副本、职业与状态效果名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved.</source>
-        <translation>画面内のジョブ・ロール・コンテンツ種別のアイコン、メモに表示する 53 種類のステータス効果のアイコン、およびコンテンツ名・ジョブ名・ステータス効果名は SQUARE ENIX のゲーム素材であり、FINAL FANTASY XIV Materials Usage License に基づき非営利目的で使用し、ここに出典を明記しています。© SQUARE ENIX CO., LTD. All rights reserved.</translation>
+        <translation>画面内のジョブ・ロール・コンテンツ種別のアイコン、リマインダーに表示する 53 種類のステータス効果のアイコン、およびコンテンツ名・ジョブ名・ステータス効果名は SQUARE ENIX のゲーム素材であり、FINAL FANTASY XIV Materials Usage License に基づき非営利目的で使用し、ここに出典を明記しています。© SQUARE ENIX CO., LTD. All rights reserved.</translation>
     </message>
     <message>
         <source>图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权），状态效果图标取自 XIVAPI v2。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）；状态效果的英文与日文名称取自 XIVAPI v2，简体与繁体中文名称取自这两份文本导出。</source>
@@ -14243,7 +14187,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>软件运行且未在导随中时，每天备份一次，保留最近 14 份</source>
-        <translation>アプリの実行中でメンターの最中でないとき、1日1回バックアップし、最新 14 個を保持</translation>
+        <translation>アプリの実行中でメンタールーレットに参加していないときに、1 日 1 回バックアップし、最新の 14 件を保持します</translation>
     </message>
     <message>
         <source>诊断日志保留天数</source>
@@ -14342,15 +14286,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>同时有 NVIDIA 独显和可用核显时，优先用核显显示本软件，减少误录。重启软件后生效，无法保证回放选中游戏。</source>
-        <translation>NVIDIA GPU と内蔵 GPU の両方が使える場合は、誤録画を減らすために本アプリで内蔵 GPU を優先します。再起動後に反映されます。ゲームが録画対象になる保証はありません。</translation>
+        <translation>NVIDIA の単体 GPU と内蔵 GPU の両方が使える場合は、誤録画を減らすために本アプリの表示に内蔵 GPU を優先します。アプリの再起動後に反映されます。ゲームが録画対象になる保証はありません。</translation>
     </message>
     <message>
         <source>录屏时隐藏统计浮窗</source>
-        <translation>録画から統計ウィンドウを除外</translation>
+        <translation>録画から統計オーバーレイを除外</translation>
     </message>
     <message>
         <source>未能更改浮窗的录屏设置，请检查实际录制画面。</source>
-        <translation>統計ウィンドウの録画設定を変更できませんでした。実際の録画をご確認ください。</translation>
+        <translation>統計オーバーレイの録画設定を変更できませんでした。実際の録画をご確認ください。</translation>
     </message>
     <message>
         <source>仅对支持此功能的录屏工具生效，也可能影响截图和屏幕共享。</source>
@@ -14368,9 +14312,9 @@ SHA256：%3</translation>
         <source>优先按游戏程序文件识别区服，其次看安装路径。
 路径也无法判断时可手动选择，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>ゲームの実行ファイル、次にインストール先の順で地域を判定します。
+        <translation>ゲームの実行ファイル、次にインストール先の順でリージョンを判定します。
 インストール先でも判定できない場合は手動で選択できます。保存後に再確認します。
-キャプチャ中や検証データの収集中は変更できません。</translation>
+監視中・採取中は変更できません。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这项设置，暂时无法修改。</source>
@@ -14566,15 +14510,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>通关后按下方方式提醒；关闭提醒后仍可从历史记录补写。</source>
-        <translation>クリア後に下の方法で通知します。通知をオフにしても、履歴からメモを追加できます。</translation>
+        <translation>クリア後に下で選んだ方法でリマインダーを表示します。オフにしても、履歴からメモを追加できます。</translation>
     </message>
     <message>
         <source>提醒方式</source>
-        <translation>通知方法</translation>
+        <translation>リマインダーの表示方法</translation>
     </message>
     <message>
         <source>独立小窗不抢键盘焦点；浮窗关闭时只保留待办。关闭提醒不会删除草稿。</source>
-        <translation>独立ウィンドウはキーボードのフォーカスを奪いません。オーバーレイを閉じている間は要対応の項目だけを残します。通知をオフにしても下書きは消えません。</translation>
+        <translation>独立ウィンドウはキーボードのフォーカスを奪いません。オーバーレイを閉じている間は「要対応」の項目だけを残します。リマインダーをオフにしても下書きは消えません。</translation>
     </message>
     <message>
         <source>独立小窗</source>
@@ -14582,7 +14526,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>浮窗提示</source>
-        <translation>オーバーレイに通知</translation>
+        <translation>オーバーレイにリマインダーを表示</translation>
     </message>
     <message>
         <source>仅保留待办</source>
@@ -14625,11 +14569,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>成就区服</source>
-        <translation>実績のサービス地域</translation>
+        <translation>アチーブメントのリージョン</translation>
     </message>
     <message>
         <source>各区服的目标、起始次数和累计进度分别保存。</source>
-        <translation>目標、開始時の回数、累計進捗はサービス地域ごとに保存します。</translation>
+        <translation>リージョンごとに目標値、記録開始前の回数、累計進捗を保存します。</translation>
     </message>
     <message>
         <source>目标值</source>
@@ -14713,7 +14657,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>例如：调整开始记录前已完成的导随次数</source>
-        <translation>例：記録開始前に達成したメンター回数を調整</translation>
+        <translation>例：記録開始前に達成したメンタールーレットの回数を調整</translation>
     </message>
     <message>
         <source>进度 = 起始次数 + 软件记录</source>
@@ -14721,7 +14665,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>起始次数：开始用本软件记录前，已经完成的导随次数。可保留或调整，点「保存」后生效；导入时可扣除重复计数。</source>
-        <translation>記録開始前の回数：このアプリで記録を始める前に達成していたメンターの回数です。そのまま残すことも調整することもでき、「保存」を押すと反映されます。インポート時に重複分を差し引けます。</translation>
+        <translation>記録開始前の回数：このアプリで記録を始める前に達成したメンタールーレットの回数です。そのまま残すことも調整することもでき、「保存」を押すと反映されます。インポート時に重複分を差し引けます。</translation>
     </message>
     <message>
         <source>重新打开首次引导</source>
@@ -14737,7 +14681,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。</source>
-        <translation>保存済みの目標と開始回数を読み込めません。読み込めてから変更・保存できます。</translation>
+        <translation>保存済みの目標と記録開始前の回数を現在読み込めません。読み込みが完了すると変更・保存できます。</translation>
     </message>
     <message>
         <source>重试</source>
@@ -14752,7 +14696,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>设置语音播报</source>
-        <translation>音声通知を設定</translation>
+        <translation>音声読み上げを設定</translation>
     </message>
     <message>
         <source>核对成就目标</source>
@@ -14776,7 +14720,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>在「成就」核对区服、目标和起始次数。重新填写起始次数前，先查看已记录的进度。</source>
-        <translation>アチーブメントでリージョン、目標、開始時の回数を確認できます。修正前に記録済みの進捗を確認しましょう。</translation>
+        <translation>「アチーブメント」でリージョン、目標値、記録開始前の回数を確認できます。記録開始前の回数を変更する前に、記録済みの進捗を確認してください。</translation>
     </message>
     <message>
         <source>在「数据」管理记录和备份。迁移或批量整理记录前，建议先备份。</source>
@@ -14808,7 +14752,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目标与起始次数</source>
-        <translation>目標と開始前の回数</translation>
+        <translation>目標と記録開始前の回数</translation>
     </message>
     <message>
         <source>数据</source>
@@ -15000,7 +14944,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>将备份 %1 的损坏文件，再重置共享校准状态。此版本将只用本机校准，已保存的记录不受影响。若要再次获取共享校准，请点「清空校准进度」重新观察，尚未完成的本机校准进度也会清空。</source>
-        <translation>%1 の破損ファイルをバックアップしてから、共有の校正状態をリセットします。このバージョンではこの PC の校正だけを使います。保存済みの記録は残ります。共有された校正を再び取得するには「校正の進捗をリセット」を選んでください。この PC で進行中の校正もリセットされます。</translation>
+        <translation>%1 の破損ファイルをバックアップしてから、共有の校正状態をリセットします。このバージョンではこの PC の校正だけを使います。保存済みの記録は残ります。共有された校正を再び取得するには「校正の進捗をリセット」を選んで観測をやり直してください。この PC で進行中の校正もリセットされます。</translation>
     </message>
     <message>
         <source>重试保存</source>
@@ -15032,7 +14976,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>将停止使用当前的共享校准。如果已有可用的本机校准，会改用它记录；否则需要重新校准，完成前暂时不能自动记录。已保存的记录不受影响。当前游戏版本将不再使用共享校准。想重新使用时，点「清空校准进度」，本机尚未完成的校准进度也会一起清空。</source>
-        <translation>現在の共有された校正の使用をやめます。使えるこの PC での校正がすでにあればそれで記録し、なければ再校正が必要で、完了するまでは自動記録できません。保存済みの記録には影響しません。現在のゲームバージョンでは共有された校正を使わなくなります。再び使いたいときは「校正の進捗をリセット」を押してください。この PC でまだ完了していない校正の進捗も一緒に消去されます。</translation>
+        <translation>現在使用している共有の校正を停止します。この PC に使用可能な校正があれば、それを使って記録します。なければ再校正が必要で、完了するまでは自動記録できません。保存済みの記録には影響しません。現在のゲームバージョンでは共有された校正を使わなくなります。再び使いたいときは「校正の進捗をリセット」を押してください。この PC でまだ完了していない校正の進捗も一緒に消去されます。</translation>
     </message>
     <message>
         <source>将取消这份共享校准的检查，继续本机校准，已有进度会保留。当前游戏版本将不再使用共享校准。想重新使用时，点「清空校准进度」，本机尚未完成的校准进度也会一起清空。</source>
@@ -15078,7 +15022,7 @@ SHA256：%3</translation>
     <name>StatisticsFloatingWindow</name>
     <message>
         <source>浮窗录屏设置失败</source>
-        <translation>録画設定に失敗</translation>
+        <translation>オーバーレイの録画設定に失敗しました</translation>
     </message>
     <message>
         <source>导随统计浮窗</source>
@@ -15144,7 +15088,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>补录本次导随职业</source>
-        <translation>今回のメンターのジョブを入力</translation>
+        <translation>今回のメンタールーレットで使用したジョブを追記</translation>
     </message>
     <message>
         <source>实际已通关，修正识别结果</source>
@@ -15152,7 +15096,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>补录遗漏的导随记录</source>
-        <translation>記録漏れのメンターを追加</translation>
+        <translation>記録漏れのメンタールーレットを追加</translation>
     </message>
     <message>
         <source>手动核对并修正记录</source>
@@ -15180,11 +15124,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>调整开始记录前已完成的导随次数</source>
-        <translation>記録開始前に達成したメンター回数を調整</translation>
+        <translation>記録開始前に達成したメンタールーレットの回数を調整</translation>
     </message>
     <message>
         <source>在设置中改为从 0 开始</source>
-        <translation>設定で 0 からに変更</translation>
+        <translation>設定で記録開始前の回数を 0 に変更</translation>
     </message>
     <message>
         <source>首次启动未填写起始次数</source>
@@ -15200,7 +15144,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>依据导入来源审计维护历史身份；缺游戏时间保留待补充，不作为采集结果待复核。</source>
-        <translation>インポート元の監査に基づき、履歴上の識別情報を維持。プレイ時刻がないものは「要補完」のまま保持し、収集結果の「要確認」としては扱わない。</translation>
+        <translation>インポート元の監査に基づき、過去の記録をインポート済みとして扱います。プレイ時刻がない場合は「要補完」のまま保持し、収集結果の「要確認」としては扱いません。</translation>
     </message>
 </context>
 <context>
@@ -15257,7 +15201,7 @@ SHA256：%3</translation>
     <name>TrendBars</name>
     <message>
         <source>%1 · %2 次</source>
-        <translation>%1 · %2 回</translation>
+        <translation>%1 · クリア %2 回</translation>
     </message>
 </context>
 <context>
@@ -15321,7 +15265,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>后台服务无法启动：%1</source>
-        <translation>バックグラウンドサービスを開始できません：%1</translation>
+        <translation>バックグラウンドサービスを起動できません：%1</translation>
     </message>
     <message>
         <source>界面缩放已设为 %1%，重启后生效。</source>
@@ -15349,7 +15293,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>暂时读不到可识别的游戏数据。</source>
-        <translation>ゲームデータを一時的に読み取れません。</translation>
+        <translation>識別できるゲームデータを現在読み取れません。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这些设置，请更新软件后重试。</source>
@@ -15465,7 +15409,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导随记录器意见反馈</source>
-        <translation>メンタールーレット記録ツールへのフィードバック</translation>
+        <translation>メンターレコーダーへのフィードバック</translation>
     </message>
     <message>
         <source>后台服务不可用，暂时不能自动记录。%1</source>
@@ -15527,7 +15471,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>无法读取游戏版本，暂时不能自动记录。请确认游戏文件完整，再点「重新检测游戏」。</source>
-        <translation>ゲームのバージョンを読み取れないため、現在は自動記録できません。ゲームファイルを確認してから「ゲームを再検出」を押してください。</translation>
+        <translation>ゲームのバージョンを読み取れないため、現在は自動記録できません。ゲームファイルの整合性を確認してから「ゲームを再検出」を押してください。</translation>
     </message>
     <message>
         <source>正在检查游戏安装位置、区服和版本，请稍候…</source>
@@ -15607,7 +15551,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>目前还不支持这个区服的自动记录，校准也不会自动开始。请查看「捕获诊断」，期间可以先手动记录。</source>
-        <translation>このリージョンの自動記録にはまだ対応しておらず、校正も自動では始まりません。「キャプチャ診断」をご確認ください。その間は手動で記録できます。</translation>
+        <translation>このリージョンの自動記録にはまだ対応しておらず、校正も自動では始まりません。「キャプチャ診断」を確認してください。その間は手動で記録できます。</translation>
     </message>
     <message>
         <source>找不到游戏的安装位置，无法确认游戏版本，暂时不能自动记录。请确认游戏已启动，再查看「捕获诊断」。</source>
@@ -15753,7 +15697,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>正在读取完整会话与锚点索引……</source>
-        <translation>セッション全体とアンカーのインデックスを読み込み中……</translation>
+        <translation>セッションとアンカーのインデックスをすべて読み込み中……</translation>
     </message>
     <message>
         <source>观测数量发生变化，需重新刷新后查看锚点配对。</source>
@@ -15789,7 +15733,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>当前后台服务无法按轮次限定证据，请更新软件后重试。</source>
-        <translation>現在の収集サービスは証拠を回ごとに限定できません。アプリを更新してから再試行してください。</translation>
+        <translation>現在のバックグラウンドサービスでは証拠を 1 ラウンド分に限定できません。アプリを更新してから再試行してください。</translation>
     </message>
 </context>
 <context>
@@ -15884,7 +15828,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已停止</source>
-        <translation>停止中</translation>
+        <translation>停止済み</translation>
     </message>
     <message>
         <source>状态未知</source>
@@ -15948,7 +15892,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>只能在验证取证中添加固定标记。</source>
-        <translation>固定のマークは検証キャプチャ中にのみ追加できます。</translation>
+        <translation>マーカーは検証用のデータ採取中にのみ追加でき、定義済みのものに限られます。</translation>
     </message>
     <message>
         <source>标记已接收</source>
@@ -16062,7 +16006,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>主线副本</source>
-        <translation>メインクエスト</translation>
+        <translation>メインクエストのコンテンツ</translation>
     </message>
     <message>
         <source>行会令</source>
@@ -16085,7 +16029,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导出提醒和宏</source>
-        <translation>メモとマクロをエクスポート</translation>
+        <translation>リマインダーとマクロを書き出す</translation>
     </message>
     <message>
         <source>JSON 文件 (*.json)</source>
@@ -16093,7 +16037,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导入提醒和宏</source>
-        <translation>メモとマクロをインポート</translation>
+        <translation>リマインダーとマクロをインポート</translation>
     </message>
 </context>
 <context>
@@ -16231,7 +16175,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导出失败：后台服务已切换。</source>
-        <translation>バックグラウンドサービスが切り替わったため、エクスポートできませんでした。</translation>
+        <translation>バックグラウンドサービスが切り替わったため、書き出せませんでした。</translation>
     </message>
     <message>
         <source>选择保存位置</source>
@@ -16342,7 +16286,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>サーバー地域</translation>
+        <translation>リージョン</translation>
     </message>
     <message>
         <source>副本开始</source>
@@ -16406,11 +16350,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知区服</source>
-        <translation>不明なサービス地域</translation>
+        <translation>不明なリージョン</translation>
     </message>
     <message>
         <source>全部区服</source>
-        <translation>すべてのサービス地域</translation>
+        <translation>すべてのリージョン</translation>
     </message>
     <message>
         <source>通关</source>
@@ -16418,7 +16362,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>退出/放弃</source>
-        <translation>途中退出</translation>
+        <translation>途中退出・ギブアップ</translation>
     </message>
     <message>
         <source>进本前取消</source>
@@ -16458,7 +16402,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已匹配导随</source>
-        <translation>メンターがマッチ</translation>
+        <translation>メンタールーレットのマッチ成立</translation>
     </message>
     <message>
         <source>已进入副本</source>
@@ -16839,7 +16783,7 @@ SHA256：%3</translation>
     <name>mr::HistoryController</name>
     <message>
         <source>已迁移 %1 条记录的区服。</source>
-        <translation>%1 件の記録を移行しました。</translation>
+        <translation>%1 件の記録を選択したリージョンに移行しました。</translation>
     </message>
     <message>
         <source>批量操作尚未完成，请稍后调整筛选。</source>
@@ -16851,7 +16795,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>当前后台服务不支持勾选全部。已保留现有勾选，请更新软件后重试。</source>
-        <translation>このバージョンの Collector ではすべての記録を選択できません。現在の選択は保持されています。アプリを更新してからもう一度お試しください。</translation>
+        <translation>現在のバックグラウンドサービスでは、記録の全選択に対応していません。現在の選択は保持されています。アプリを更新してからもう一度お試しください。</translation>
     </message>
     <message>
         <source>请选择有效操作并填写 1–500 字原因。</source>
@@ -17044,7 +16988,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>%1：扣除 %2 次，起始次数改为 %3</source>
-        <translation>%1：%2 回を差し引き、開始時の回数を %3 に変更しました</translation>
+        <translation>%1：%2 回を差し引き、記録開始前の回数を %3 回に変更しました</translation>
     </message>
     <message>
         <source>上次保存结果尚未确认，暂时不能修改内容和勾选。请点「重试确认保存」确认同一批次，避免重复保存。</source>
@@ -17116,7 +17060,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>批量设置只能修改区服、职业、结果和打本心情。</source>
-        <translation>一括設定ではサービス地域、ジョブ、結果、攻略時の気分のみ変更できます。</translation>
+        <translation>一括設定ではリージョン、ジョブ、結果、プレイ時の気分のみ変更できます。</translation>
     </message>
     <message>
         <source>已导入 %1 条，跳过重复 %2 条；冲突 %3 条，保留本地记录。起始次数已从 %4 改为 %5，扣除已包含的 %6 次通关，避免重复计算。</source>
@@ -17156,7 +17100,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>截图可以一次选择多张；表格和数据库请按来源逐个导入。</source>
-        <translation>スクリーンショットは一度に複数選べます。表とデータベースは、データごとに1つずつインポートしてください。</translation>
+        <translation>スクリーンショットは一度に複数選べます。表とデータベースは、インポート元ごとに 1 つずつ取り込んでください。</translation>
     </message>
     <message>
         <source>请选择一个记录文件。多张截图可以同时识别。</source>
@@ -17212,11 +17156,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>请先重试确认上一批保存结果，再开始新的预览。</source>
-        <translation>先に前のバッチの保存結果の確認を再試行してから、新しいプレビューを始めてください。</translation>
+        <translation>新しいプレビューを始める前に、前のバッチの保存結果をもう一度確認してください。</translation>
     </message>
     <message>
         <source>请先选择导入来源。</source>
-        <translation>先にインポートするデータを選んでください。</translation>
+        <translation>先にインポート元を選んでください。</translation>
     </message>
     <message>
         <source>后台服务尚未连接，未添加新记录，原批次已保留。连接恢复后可重试。</source>
@@ -17300,7 +17244,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未知区服</source>
-        <translation>不明なサービス地域</translation>
+        <translation>不明なリージョン</translation>
     </message>
     <message>
         <source>这批记录太大，更改地区后无法重新校验，地区没有更改。</source>
@@ -17440,11 +17384,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>图片文件夹指向了其他位置，为避免误删，尚未清理。</source>
-        <translation>画像フォルダーが別の場所を指しているため、誤削除を防ぐために消去していません。</translation>
+        <translation>画像フォルダーが別の場所を指しています。誤削除を防ぐため、ファイルは削除していません。</translation>
     </message>
     <message>
         <source>图片保存位置暂时无法访问，清理任务已保留，之后会重试。</source>
-        <translation>画像の保存先に今はアクセスできないため、消去の処理を残しました。後で再試行します。</translation>
+        <translation>現在、画像の保存先にアクセスできません。消去タスクは保持し、あとで再試行します。</translation>
     </message>
     <message>
         <source>图片保存位置不是文件夹，尚未清理。</source>
@@ -17452,7 +17396,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这条记录的图片文件夹位置异常，为避免误删，尚未清理。</source>
-        <translation>この記録の画像フォルダーの場所が異常なため、誤削除を防ぐために消去していません。</translation>
+        <translation>この記録の画像フォルダーが想定外の場所にあります。誤削除を防ぐため、ファイルは削除していません。</translation>
     </message>
     <message>
         <source>图片文件夹中发现链接、子文件夹或其他异常文件，尚未清理，清理任务已保留。</source>
@@ -17613,7 +17557,7 @@ SHA256：%3</translation>
     <name>mr::ReflectionShareController</name>
     <message>
         <source>导随心得合集_%1_%2条</source>
-        <translation>メンターメモ集_%1_%2件</translation>
+        <translation>メンタールーレット感想集_%1_%2件</translation>
     </message>
     <message>
         <source>时间未知</source>
@@ -17625,7 +17569,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导随心得_%1_%2</source>
-        <translation>メンターメモ_%1_%2</translation>
+        <translation>メンタールーレット感想_%1_%2</translation>
     </message>
     <message>
         <source>保存心得分享图片</source>
@@ -17689,7 +17633,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。请收起部分心得或缩小窗口后重试。</source>
-        <translation>画像が大きすぎるため、保存していません（各辺は 16384 ピクセル以下、合計は 5000 万ピクセル以下にする必要があります）。メモの一部を閉じるか、ウィンドウを小さくしてから再試行してください。</translation>
+        <translation>画像が大きすぎるため、保存していません（各辺は 16384 ピクセル以下、合計は 5000 万ピクセル以下にする必要があります）。一部の感想を折りたたむか、ウィンドウを小さくしてから再試行してください。</translation>
     </message>
     <message>
         <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。如果选择了“合成长图”，请改用“逐条 PNG”。</source>
@@ -17910,7 +17854,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>原记录时间不代表实际游戏时间，请在预览中确认它所在的地区或时区。</source>
-        <translation>元の記録時刻は実際のプレイ時刻ではありません。プレビューで、その時刻の地域またはタイムゾーンを確認してください。</translation>
+        <translation>元の記録時刻は実際のプレイ時刻とは限りません。プレビューで元の記録の地域またはタイムゾーンを確認してください。</translation>
     </message>
     <message>
         <source>副本名称未识别完整，请对照原图补充。</source>
@@ -18016,11 +17960,11 @@ SHA256：%3</translation>
     <name>mr::SharedCalibrationController</name>
     <message>
         <source>本机的共享校准状态已损坏，已暂停查找。</source>
-        <translation>この PC の共有の校正状態が破損したため、検索を一時停止しました。</translation>
+        <translation>この PC に保存された共有校正の状態データが破損しているため、検索を一時停止しました。</translation>
     </message>
     <message>
         <source>可以先备份损坏的文件，再重置此版本的共享校准状态。此操作不会联网。</source>
-        <translation>破損したファイルをバックアップし、このバージョンの共有の校正状態をリセットできます。ネットワークには接続しません。</translation>
+        <translation>破損したファイルをバックアップしてから、このバージョンの共有校正の状態をリセットできます。ネットワークには接続しません。</translation>
     </message>
     <message>
         <source>已备份并重置。当前游戏版本只用本机校准。</source>
@@ -18116,7 +18060,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这份校准好用，告诉其他玩家</source>
-        <translation>この校正が使えたと共有</translation>
+        <translation>この校正が使えたことをほかのプレイヤーに知らせる</translation>
     </message>
     <message>
         <source>可以把本机校准分享给同一游戏版本的玩家。点击后会打开 GitHub 分享页面，并复制校准码。是否提交由你决定，软件不会自动上传。</source>
@@ -18244,19 +18188,19 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已找到共享校准，等待本机验证。</source>
-        <translation>共有された校正が見つかりました。このPCでのチェックを待っています。</translation>
+        <translation>共有された校正が見つかりました。この PC でのチェックを待っています。</translation>
     </message>
     <message>
         <source>无需手动导入。登录游戏时会自动检查，检查通过后才能开始自动记录。如果不能使用，会继续本机校准，已有进度会保留。</source>
-        <translation>手動インポートは不要です。ゲームへのログイン時に自動でチェックし、合格すると自動記録を開始できます。使えない場合は、これまでの進行を残したまま、このPCでの校正を続けます。</translation>
+        <translation>手動インポートは不要です。ゲームへのログイン時に自動でチェックし、合格すると自動記録を開始できます。使えない場合は、これまでの進捗を残したまま、この PC での校正を続けます。</translation>
     </message>
     <message>
         <source>无需手动导入。请申请随机任务并进入副本，检查通过后才能开始自动记录。如果不能使用，会继续本机校准，已有进度会保留。</source>
-        <translation>手動インポートは不要です。コンテンツルーレットに申請して突入してください。チェックに合格すると自動記録を開始できます。使えない場合は、これまでの進行を残したまま、このPCでの校正を続けます。</translation>
+        <translation>手動インポートは不要です。コンテンツルーレットに申請して突入してください。チェックに合格すると自動記録を開始できます。使えない場合は、これまでの進捗を残したまま、この PC での校正を続けます。</translation>
     </message>
     <message>
         <source>无需手动导入。登录或排本时会自动检查，检查通过后才能开始自动记录。如果不能使用，会继续本机校准，已有进度会保留。</source>
-        <translation>手動インポートは不要です。ログイン時やコンテンツ申請時に自動でチェックし、合格すると自動記録を開始できます。使えない場合は、これまでの進行を残したまま、このPCでの校正を続けます。</translation>
+        <translation>手動インポートは不要です。ログイン時やコンテンツ申請時に自動でチェックし、合格すると自動記録を開始できます。使えない場合は、これまでの進捗を残したまま、この PC での校正を続けます。</translation>
     </message>
     <message>
         <source>稍后可点「立即检查」重试。也可以向已完成校准的玩家索取校准码，在「其他方式」中手动导入。</source>
@@ -18264,7 +18208,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>想自动查找共享校准，可在设置中开启「游戏更新后获取其他玩家的共享校准」。也可以在「其他方式」中手动导入校准码。</source>
-        <translation>共有された校正を自動で探すには、設定の「ゲーム更新後にほかのプレイヤーの共有校正を取得」を有効にしてください。「その他の方法」からコードを手動でインポートすることもできます。</translation>
+        <translation>共有された校正を自動で探すには、設定の「ゲーム更新後にほかのプレイヤーが共有した校正を取得」をオンにしてください。「その他の方法」から校正コードを手動でインポートすることもできます。</translation>
     </message>
     <message>
         <source>有其他玩家发来的校准码，可以在「其他方式」中手动导入。通过检查后才会使用。</source>
@@ -18272,7 +18216,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>这份校准会根据你申请的随机任务和实际进入的副本来记录，记录中的匹配时间使用你申请排队的时间。取消排队不会生成记录。这是目前可用的基础记录方式。同意后，当前游戏版本不会再询问。如果你有其他玩家发来的校准码，也可以在「其他方式」中手动导入校准码。</source>
-        <translation>申請したルーレットと実際に突入したコンテンツを基に記録します。記録のマッチング時刻には申請した時刻を使います。申請を取り消した場合は記録されません。これは現在利用できる基本的な記録方法です。同意すると、現在のゲームバージョンでは再び確認しません。ほかのプレイヤーから受け取った校正コードがある場合は、「その他の方法」から手動でインポートすることもできます。</translation>
+        <translation>申請したルーレットと実際に突入したコンテンツを基に記録します。記録のマッチ時刻には申請した時刻を使います。申請を取り消した場合は記録されません。これは現在利用できる基本的な記録方法です。同意すると、現在のゲームバージョンでは再び確認しません。ほかのプレイヤーから受け取った校正コードがある場合は、「その他の方法」から手動でインポートすることもできます。</translation>
     </message>
 </context>
 <context>
@@ -18322,7 +18266,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>返回的声音无法播放</source>
-        <translation>返ってきた音声は再生できない形式です</translation>
+        <translation>返された音声を再生できません</translation>
     </message>
     <message>
         <source>在线语音已被禁用</source>
@@ -18433,11 +18377,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>起始次数已设为 %1 · 目标 %2 · 总进度 %3</source>
-        <translation>開始前の達成回数を%1に設定 · 目標%2 · 合計進捗%3</translation>
+        <translation>記録開始前の回数を%1に設定 · 目標%2 · 合計進捗%3</translation>
     </message>
     <message>
         <source>起始次数已设为 %1 · 目标 %2 · 已保存</source>
-        <translation>開始前の達成回数を%1に設定 · 目標%2 · 保存済み</translation>
+        <translation>記録開始前の回数を%1に設定 · 目標%2 · 保存済み</translation>
     </message>
 </context>
 <context>
@@ -18476,7 +18420,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>有待处理时显示</source>
-        <translation>対象があるときに表示</translation>
+        <translation>要対応の記録があるときに表示</translation>
     </message>
     <message>
         <source>排本次数</source>
@@ -18769,11 +18713,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>尚未确认当前导随是否结束，暂时不能安装，请稍后再试。</source>
-        <translation>現在のメンターが終わったかまだ確認できていないため、インストールできません。しばらくしてから再試行してください。</translation>
+        <translation>現在のメンタールーレットが終了したか確認できないため、まだインストールできません。しばらくしてから再試行してください。</translation>
     </message>
     <message>
         <source>正在导随（已匹配或已在副本中），现在安装会中断这次记录。请在这次导随结束后再点「立即安装」。</source>
-        <translation>メンターの最中です（マッチ済みまたはコンテンツ内）。今インストールすると今回の記録が中断されます。今回のメンターが終わってから「今すぐインストール」を押してください。</translation>
+        <translation>メンタールーレットの途中です（マッチ済みまたはコンテンツ内）。今インストールすると記録が中断されます。今回のプレイが終わってから「今すぐインストール」を押してください。</translation>
     </message>
     <message>
         <source>当前 %1。点「下载安装包」只下载安装包并校验；准备好后，再点「立即安装」启动安装程序。</source>
@@ -18859,7 +18803,7 @@ SHA256：%3</translation>
     <name>EvidenceOperationError</name>
     <message>
         <source>采证操作失败：</source>
-        <translation>採取の操作に失敗しました：</translation>
+        <translation>データ採取の操作に失敗しました：</translation>
     </message>
 </context>
 <context>
@@ -18929,7 +18873,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>没有匹配的副本</source>
-        <translation>該当するコンテンツはありません</translation>
+        <translation>一致するコンテンツがありません</translation>
     </message>
     <message>
         <source>正在读取导随池…</source>
@@ -18965,7 +18909,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>允许联网更新导随池吗？开启后会从 GitHub 或 GitCode 的公共数据仓库自动获取各区服名单，不上传游戏版本或记录。</source>
-        <translation>オンライン更新を許可しますか？ GitHub または GitCode の公開リポジトリからリージョン別のリストを自動取得します。ゲームのバージョンや記録は送信しません。</translation>
+        <translation>メンタールレ対象リストのオンライン更新を許可しますか？ GitHub または GitCode の公開リポジトリからリージョン別のリストを自動取得します。ゲームのバージョンや記録は送信しません。</translation>
     </message>
     <message>
         <source>仅离线查看。开启后会从 GitHub 或 GitCode 自动获取各区服名单。</source>

@@ -721,9 +721,14 @@ private Q_SLOTS:
         QVERIFY(shownDate <= squeezedDate - 20);
         QVERIFY(shownDate >= 80);
         QVERIFY(fixture.save(QStringLiteral("page-squeezed")));
+        fixture.window->resize(720, 760); // Even the column minima need horizontal scrolling.
+        auto *scroll = fixture.item(QStringLiteral("historyScroll"));
+        QTRY_VERIFY(scroll && scroll->property("contentWidth").toReal() > scroll->width());
+        scroll->setProperty("contentX", scroll->property("contentWidth").toReal() - scroll->width());
+        auto *marks = fixture.cell(QStringLiteral("marks"));
+        QVERIFY(marks && marks->mapToItem(scroll, QPointF(marks->width(), 0)).x() <= scroll->width());
         QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
     }
-
 
     void expandsHistoryReflectionsIndependently()
     {

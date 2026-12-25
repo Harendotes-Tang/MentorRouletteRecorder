@@ -220,7 +220,8 @@ SettingsPanel {
         StyledTextField {
             id: keyField
             objectName: "onlineSpeechKeyField"
-            Layout.preferredWidth: 256
+            TextMetrics { id: keyHint; text: keyField.placeholderText; font: keyField.font }
+            Layout.preferredWidth: Math.max(256, Math.ceil(keyHint.advanceWidth) + leftPadding + rightPadding + 2)
             echoMode: TextInput.Password
             passwordCharacter: "•"
             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase

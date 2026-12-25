@@ -90,7 +90,7 @@ private:
         QCOMPARE(header->property("subtitle").toString().isEmpty(), unknown == 0);
         if (unknown)
             QCOMPARE(header->property("subtitle").toString(), language.code() == QLatin1String("en")
-                     ? QStringLiteral("Unknown job: 2 runs") : QString::fromUtf8("未知职业 2 次"));
+                     ? QStringLiteral("Runs with an unknown job: 2") : QString::fromUtf8("未知职业 2 次"));
         QCOMPARE(page->property("unknownCount").toInt(), unknown);
     }
 
@@ -598,8 +598,8 @@ private Q_SLOTS:
     // The 中途加入 column (docs/ui-design.md §4.3): the count as sent, 0 when an
     // older Collector sends no joined_in_progress_count, a header that is never
     // narrower than its own title, and header and cells on one vertical line
-    // at every width — including the jobs table, whose 次数 bar gives way before
-    // the job name does, so the fixed columns never spill past the card.
+    // at every width. In the narrow jobs view the chart moves above the
+    // table, leaving room for both the job name and the full count bar.
     void joinedInProgressColumnReadsCountAndStaysAligned()
     {
         QFETCH(QString, pageType);
@@ -639,7 +639,7 @@ private Q_SLOTS:
                                        : QStringLiteral("dungeonTableHeader3"));
         QVERIFY(header);
         QCOMPARE(header->property("text").toString(), languageCode == QLatin1String("en")
-                 ? QStringLiteral("Joined late") : QString::fromUtf8("中途加入"));
+                 ? QStringLiteral("Mid-run join") : QString::fromUtf8("中途加入"));
         const int columnWidth = page->property("joinedColumnWidth").toInt();
         QVERIFY2(columnWidth >= 58, qPrintable(QString::number(columnWidth)));
         QTRY_VERIFY(header->width() > 0 && cells[0]->width() > 0);
@@ -663,10 +663,9 @@ private Q_SLOTS:
         if (jobs) {
             auto *row = scene.item(QStringLiteral("jobsTableRow0"));
             QVERIFY(row);
-            // 84 px keeps a four-character job name beside its icon; 48 px keeps
-            // the count beside a sliver of bar.
+            // Both test widths have space for the full bar in their respective layouts.
             for (const auto &[headerName, rowCellName, minimum]
-                 : {std::tuple{"jobsTableHeaderJob", "jobRowJob", 84},
+                 : {std::tuple{"jobsTableHeaderJob", "jobRowJob", 150},
                     std::tuple{"jobsTableHeaderRuns", "jobRowRuns", 48}}) {
                 auto *columnHeader = scene.item(QString::fromLatin1(headerName));
                 auto *cell = findVisualItem(row, QString::fromLatin1(rowCellName));
@@ -681,7 +680,13 @@ private Q_SLOTS:
             }
             auto *runs = findVisualItem(row, QStringLiteral("jobRowRuns"));
             QCOMPARE(qRound(runs->width()), page->property("runsColumnWidth").toInt());
-            QCOMPARE(page->property("runsColumnWidth").toInt(), width == 1280 ? 180 : 48);
+            QCOMPARE(page->property("runsColumnWidth").toInt(), 180);
+            auto *chart = scene.item(QStringLiteral("jobsRoleCard"));
+            QVERIFY(chart);
+            if (width == 900)
+                QVERIFY(chart->mapToScene(QPointF(0, chart->height())).y() <= header->mapToScene(QPointF()).y());
+            else
+                QVERIFY(sceneLeft(chart) + chart->width() <= sceneLeft(scene.item(QStringLiteral("jobsTableHeaderJob"))));
         }
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
     }

@@ -205,9 +205,11 @@ ColumnLayout {
         RunSearchField {
             id: search
             objectName: "reflectionSearchField"
-            // Beside the date range the 1280 px default window leaves this about
-            // 190 px on one row; the placeholder is short enough to read whole there.
-            width: Math.min(toolbar.width, Math.max(150, Math.min(300, toolbar.flexibleWidth)))
+            // Let the Flow move later filters down before cutting the search hint.
+            TextMetrics { id: hintSize; font: search.font; text: search.placeholderText }
+            width: Math.min(toolbar.width - selectPage.width - toolbar.spacing,
+                            Math.max(Math.ceil(hintSize.advanceWidth) + leftPadding + 12,
+                                     Math.min(300, toolbar.flexibleWidth)))
             placeholderText: qsTr("搜索心得、副本、职业、备注")
             onTextEdited: debounce.restart()
             onAccepted: { debounce.stop(); page.applyFilter() }
@@ -246,7 +248,7 @@ ColumnLayout {
         }
         StyledComboBox {
             id: job
-            width: 120
+            width: Math.max(96, implicitWidth)
             // The label is the job in the interface language; the filter sends job_id.
             model: [{ job_id: null, job_name: qsTr("全部职业"), label: qsTr("全部职业") }]
                    .concat(Theme.labelledJobs(typeof Runtime.app !== "undefined" ? Runtime.app.battleJobOptions : []))
@@ -256,7 +258,7 @@ ColumnLayout {
         StyledComboBox {
             id: category
             objectName: "reflectionCategoryFilter"
-            width: 110
+            width: Math.max(96, implicitWidth)
             // value: the Chinese category RunFilter.duty_category carries; label: as shown.
             model: [{ value: null, label: qsTr("全部类型") }]
                    .concat(Theme.labelledCategories(typeof Runtime.app !== "undefined" ? Runtime.app.categoryOptions : []))
@@ -473,7 +475,7 @@ ColumnLayout {
         // 每页条数 on the left, the pager at the right edge: where 历史记录 has its own.
         StyledComboBox {
             objectName: "reflectionPageSize"
-            Layout.preferredWidth: 110
+            Layout.minimumWidth: Math.max(110, implicitWidth)
             model: [qsTr("每页 10 条"), qsTr("每页 20 条"), qsTr("每页 50 条")]
             onActivated: if (page.runs) page.runs.pageSize = [10, 20, 50][currentIndex]
         }

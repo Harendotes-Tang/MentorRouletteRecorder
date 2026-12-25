@@ -304,6 +304,16 @@ ApplicationWindow {
         if (Runtime.app.currentPage === 8 && !editDialog.inlineActive && !reflectionDialog.inlineActive)
             Runtime.app.navigate(recordWorkspaceReturnPage)
     }
+    // Keep the last controls reachable when the recording notice covers a page.
+    function noticeOverlap(page: Item): real {
+        if (!recordingNotice.visible) return 0
+        // Mapping coordinates alone does not track the items' size changes.
+        Theme.trackBindingDependency(recordingNotice.height)
+        Theme.trackBindingDependency(window.height)
+        Theme.trackBindingDependency(window.width)
+        return Math.max(0, page.height - page.mapFromItem(recordingNotice, 0, 0).y)
+    }
+
     function openCreateDialog() {
         if (editDialog.editingActive || reflectionDialog.editingActive) {
             window.raiseEditorHost()
@@ -1137,7 +1147,21 @@ ApplicationWindow {
                             borderColor: Theme.statusPanelBorder
                             borderWidth: 1
 
+                            FontMetrics {
+                                id: statusMetrics
+                                font.pixelSize: Theme.fs(11)
+                            }
+
                             Repeater {
+                                id: statusRows
+                                // Share one column across translated labels, including キャプチャ.
+                                readonly property real labelWidth: {
+                                    let widest = 0
+                                    for (const row of model)
+                                        widest = Math.max(widest, statusMetrics.advanceWidth(row.key))
+                                    return Math.ceil(widest)
+                                }
+
                                 // Three rows only: FF14 / Npcap / 捕获. Collector, 协议 and
                                 // 当前场次 belong to the capture page and the dashboard's
                                 // 当前导随 card.
@@ -1172,30 +1196,24 @@ ApplicationWindow {
                                     }
 
                                     Text {
-                                        // Room for 4 CJK characters at 11 px (当前场次).
-                                        Layout.preferredWidth: 46
+                                        objectName: "sidebarLabel_" + statusRow.modelData.icon
+                                        Layout.minimumWidth: statusRows.labelWidth
                                         textFormat: Text.PlainText
                                         text: statusRow.modelData.key
                                         color: Theme.textSecondary
-                                        font.pixelSize: Theme.fs(11)
-                                        elide: Text.ElideRight
-                                        ElideTip {}
+                                        font: statusMetrics.font
                                     }
 
-                                    // A long state in a wordier language (English
-                                    // "Can't record automatically") takes a second
-                                    // line rather than an ellipsis.
+                                    // Let longer states grow the card, including network recovery.
                                     Text {
                                         Layout.fillWidth: true
                                         textFormat: Text.PlainText
+                                        objectName: "sidebarValue_" + statusRow.modelData.icon
                                         text: statusRow.modelData.value
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(11)
                                         font.bold: true
-                                        wrapMode: Text.WordWrap
-                                        maximumLineCount: 2
-                                        elide: Text.ElideRight
-                                        ElideTip {}
+                                        wrapMode: Text.Wrap
                                     }
                                 }
                             }
@@ -1269,17 +1287,7 @@ ApplicationWindow {
                             // where the pagination row is. Whatever of the page lies
                             // below the notice's top edge is kept clear of rows, so a
                             // full page and its pager stay visible while it shows.
-                            reservedBottom: {
-                                if (!recordingNotice.visible)
-                                    return 0
-                                // mapFromItem is not a dependency; these are.
-                                Theme.trackBindingDependency(recordingNotice.height)
-                                Theme.trackBindingDependency(historyPage.height)
-                                Theme.trackBindingDependency(window.height)
-                                Theme.trackBindingDependency(window.width)
-                                return Math.max(0, historyPage.height
-                                                   - historyPage.mapFromItem(recordingNotice, 0, 0).y)
-                            }
+                            reservedBottom: window.noticeOverlap(historyPage)
                             onOpenManualRequested: window.openCreateDialog()
                             onOpenImportRequested: window.openImportDialog()
                             onHelpAdaptationRequested: {
@@ -1355,15 +1363,7 @@ ApplicationWindow {
                             ReflectionsPage {
                                 id: reflectionsPage
                                 anchors.fill: parent
-                                reservedBottom: {
-                                    if (!recordingNotice.visible) return 0
-                                    Theme.trackBindingDependency(recordingNotice.height)
-                                    Theme.trackBindingDependency(reflectionsPage.height)
-                                    Theme.trackBindingDependency(window.height)
-                                    Theme.trackBindingDependency(window.width)
-                                    return Math.max(0, reflectionsPage.height
-                                        - reflectionsPage.mapFromItem(recordingNotice, 0, 0).y)
-                                }
+                                reservedBottom: window.noticeOverlap(reflectionsPage)
                                 onReflectRequested: function(run) { window.openReflection(run, "") }
                                 onShareRequested: function(run) { window.openShare(run) }
                                 onShareBatchRequested: function(runs) { reflectionShareDialog.openForRuns(runs) }
@@ -1392,6 +1392,7 @@ ApplicationWindow {
 
                         SettingsPage {
                             id: settingsPage
+                            reservedBottom: window.noticeOverlap(settingsPage)
 
                             anchors.fill: parent
                             onOpenBaselineRequested: baselineDialog.openDialog(true)

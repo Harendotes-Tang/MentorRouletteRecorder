@@ -31,23 +31,23 @@ Item {
     property bool rowsDirty: true
     property int maxAttempts: 1
     // The 中途加入 column: 58 px holds the four CJK characters; the English
-    // header ("Joined late") is wider and takes the room it needs.
+    // header ("Mid-run join") is wider and takes the room it needs.
     readonly property int joinedColumnWidth: Math.max(58, Math.ceil(joinedHeaderMeasure.implicitWidth))
     // The table's columns. 职业 is the only flexible one; every other column
-    // pins its minimum to its width (a layout item may otherwise shrink to 0),
-    // so header and rows always agree on where each column starts. The 次数
-    // bar takes 180 px when there is room (the prototype's 34 % at 1280) and
-    // otherwise whatever is left after the job name's 150 px, down to 48 px
-    // beside the count: at the 1100 px window minimum the bar gives way first,
-    // then the name, and the fixed columns never spill past the card.
+    // pins its minimum to its width to keep the header and data aligned.
+    // In a narrow window stack the chart above the table before job names
+    // lose the room beside their icons.
     readonly property int jobColumnWidth: 150
-    readonly property int roleColumnWidth: 84
+    readonly property int roleColumnWidth: 120
     readonly property int rateColumnWidth: 58
     readonly property int durationColumnWidth: 68
     readonly property int tableColumnSpacing: 10
+    readonly property int chartWidth: 320
+    readonly property int tableBaseWidth: 32 + 5 * tableColumnSpacing + jobColumnWidth + roleColumnWidth
+                                          + joinedColumnWidth + rateColumnWidth + durationColumnWidth
+    readonly property bool chartBesideTable: contentColumn.width >= chartWidth + 12 + tableBaseWidth + 48
     readonly property int runsColumnWidth: Math.max(48, Math.min(180,
-        contentColumn.width - 320 - 12 - 32 - 5 * tableColumnSpacing - jobColumnWidth - roleColumnWidth
-        - joinedColumnWidth - rateColumnWidth - durationColumnWidth))
+        contentColumn.width - (chartBesideTable ? chartWidth + 12 : 0) - tableBaseWidth))
 
     readonly property int unknownCount: {
         const unknown = Theme.jobLabel(null, "未知")
@@ -191,16 +191,19 @@ Item {
                 font.pixelSize: Theme.fs(13)
             }
 
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
-                spacing: 12
+                columns: page.chartBesideTable ? 2 : 1
+                columnSpacing: 12
+                rowSpacing: 12
 
                 // ------------------------------------------------ 职能占比 --
                 Card {
                     id: roleCard
                     objectName: "jobsRoleCard"
-                    Layout.preferredWidth: 320
+                    Layout.preferredWidth: page.chartBesideTable ? page.chartWidth : contentColumn.width
+                    Layout.fillWidth: !page.chartBesideTable
                     Layout.alignment: Qt.AlignTop
                     padding: 20
                     spacing: 12
@@ -223,7 +226,7 @@ Item {
                         id: donut
                         objectName: "jobsDonut"
                         Layout.fillWidth: true
-                        stacked: true
+                        stacked: page.chartBesideTable
                         title: qsTr("职能占比")
                         items: page.roleItems
                         caption: qsTr("导随次数")
@@ -332,7 +335,7 @@ Item {
                             required property int index
                             objectName: "jobsTableRow" + index
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 58
+                            Layout.preferredHeight: Math.max(58, contentItem.implicitHeight + 12)
                             viewport: scroll
                             horizontalPadding: 16
                             text: Theme.jobName(modelData) || qsTr("未知")
@@ -358,8 +361,7 @@ Item {
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(12)
                                         font.bold: true
-                                        elide: Text.ElideRight
-                                        ElideTip {}
+                                        wrapMode: Text.Wrap
                                     }
                                 }
 

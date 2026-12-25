@@ -48,7 +48,7 @@ Item {
     /// from page to page; the rows opened one by one do not.
     property bool reflectionPreviews: false
     readonly property int reflectionPreviewLines: 3
-    readonly property bool tableToolsInline: page.width >= 1000
+    readonly property bool tableToolsInline: page.width >= 1120
     readonly property bool reflectionsOffered: !!page.columnLayout.marks
     function recordBackground(rowIndex: int): color {
         return rowIndex % 2 === 0 ? "transparent" : Theme.fill
@@ -360,9 +360,11 @@ Item {
         return { key: key, label: column ? column.label : key }
     })
     /// Width the columns share: the header less its margins and the checkbox.
-    readonly property real columnsWidth: Math.max(0, tableHeader.width - 8 - 32)
+    readonly property int tableInset: 8 + 32
+    readonly property real columnsWidth: Math.max(0, scroll.width - Theme.scrollGutter - tableInset)
+    readonly property real tableWidth: Math.max(columnsWidth, columnLayout.usedWidth) + tableInset
     /// Where every shown column sits, for the header and the rows alike:
-    /// { keys, available, <key>: { x, width, index, maximum } }. A width being
+    /// { keys, available, usedWidth, <key>: { x, width, index, maximum } }. A width being
     /// dragged on the header is previewed here, so the rows follow the pointer.
     readonly property var columnLayout: page.computeLayout()
 
@@ -399,11 +401,17 @@ Item {
         const excess = Math.min(total - available, give)
         if (give <= 0 || excess <= 0)
             return
+        // Round cumulative offsets so small per-column errors cannot
+        // turn a fitting table into a horizontally scrolling one.
+        let cumulativeRoom = 0
+        let removed = 0
         for (const shrinkingKey of keys) {
             if (shrinkingKey === tableHeader.resizeKey)
                 continue
-            const room = Math.max(0, widths[shrinkingKey] - minimums[shrinkingKey])
-            widths[shrinkingKey] -= Math.round(excess * room / give)
+            cumulativeRoom += Math.max(0, widths[shrinkingKey] - minimums[shrinkingKey])
+            const target = Math.round(excess * cumulativeRoom / give)
+            widths[shrinkingKey] -= target - removed
+            removed = target
         }
     }
     function computeLayout() {
@@ -438,6 +446,7 @@ Item {
             layout[positionedKey].index = index
             x += widths[positionedKey]
         }
+        layout.usedWidth = x
         return layout
     }
     function sortByColumn(key) {
@@ -455,7 +464,14 @@ Item {
     // pixel. The model keeps the top row in view when the size changes.
     // Ticking records changes nothing above the table (the batch actions are
     // laid out ahead), so it never changes the rows per page.
+    // Keep paging stable as individual records wrap or their notes expand.
     readonly property int rowHeight: 44
+    // In the compact layout, budget another line for the squeezed duty
+    // and expansion. Do not derive page size from the loaded records:
+    // changing pages or opening a note must not trigger a different query.
+    FontMetrics { id: rowFont; font.pixelSize: Theme.fs(12) }
+    readonly property int pagingRowHeight: rowHeight + (narrowFilters ? Math.ceil(rowFont.height) : 0)
+    readonly property real headerHeight: tableHeader.implicitHeight
     readonly property int minimumRowsPerPage: 5
     /// Pixels at the bottom of the page that something else is drawn over
     /// (the shell's 无法自动记录 notice), so the pagination row is not placed
@@ -470,7 +486,7 @@ Item {
         const fixed = tableHeader.y + tableHeader.height + contentColumn.spacing * 2 + pagerRow.height
                     + (tableToolsRow.visible ? tableToolsRow.height + contentColumn.spacing : 0)
                     + Math.max(0, page.reservedBottom)
-        return Math.max(page.minimumRowsPerPage, Math.floor((page.height - fixed) / page.rowHeight))
+        return Math.max(page.minimumRowsPerPage, Math.floor((page.height - fixed) / page.pagingRowHeight))
     }
     onRowsThatFitChanged: pageSizeDebounce.restart()
 
@@ -743,8 +759,12 @@ Item {
         id: scroll
         objectName: "historyScroll"
         anchors.fill: parent
-        contentWidth: width
-        contentHeight: contentColumn.implicitHeight
+        // If even the column minima exceed the viewport, keep the last
+        // column reachable without changing stored widths or paging.
+        anchors.bottomMargin: Math.max(0, page.reservedBottom)
+        contentWidth: page.tableWidth + Theme.scrollGutter
+        ScrollBar.horizontal: ScrollBar { id: horizontalBar; policy: ScrollBar.AsNeeded }
+        contentHeight: contentColumn.implicitHeight + (contentWidth > width ? horizontalBar.implicitHeight : 0)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {
@@ -760,6 +780,9 @@ Item {
                 id: pageHeader
                 objectName: "historyHeader"
                 title: qsTr("历史记录")
+                wrapSubtitle: true
+                // Selected-count actions must not move rows under the pointer.
+                stackActions: !page.tableToolsInline
                 // A failed query is not "0 条匹配".
                 subtitle: Runtime.app.runs.loadError.length > 0
                           ? qsTr("读取失败")
@@ -773,11 +796,12 @@ Item {
                     visible: Runtime.app.runs.loading
                     Layout.alignment: Qt.AlignVCenter
                 }
-                AppButton { objectName: "historyExportCsv"; text: page.checkedCount > 0 ? qsTr("导出选中 CSV (%1)").arg(page.checkedCount) : qsTr("导出 CSV"); iconName: "file-down"; enabled: page.canExport; onClicked: Runtime.app.exportCsv() }
-                AppButton { objectName: "historyExportJson"; text: page.checkedCount > 0 ? qsTr("导出选中 JSON (%1)").arg(page.checkedCount) : qsTr("导出 JSON"); iconName: "file-json"; enabled: page.canExport; onClicked: Runtime.app.exportJson() }
-                AppButton { text: qsTr("导入记录"); iconName: "file-input"; onClicked: page.openImportRequested() }
+                AppButton { objectName: "historyExportCsv"; compact: page.narrowFilters; text: page.checkedCount > 0 ? qsTr("导出选中 CSV (%1)").arg(page.checkedCount) : qsTr("导出 CSV"); iconName: "file-down"; enabled: page.canExport; onClicked: Runtime.app.exportCsv() }
+                AppButton { objectName: "historyExportJson"; compact: page.narrowFilters; text: page.checkedCount > 0 ? qsTr("导出选中 JSON (%1)").arg(page.checkedCount) : qsTr("导出 JSON"); iconName: "file-json"; enabled: page.canExport; onClicked: Runtime.app.exportJson() }
+                AppButton { text: qsTr("导入记录"); iconName: "file-input"; compact: page.narrowFilters; onClicked: page.openImportRequested() }
                 AppButton {
                     text: qsTr("新增记录")
+                    compact: page.narrowFilters
                     iconName: "plus"
                     variant: "primary"
                     onClicked: page.openManualRequested()
@@ -1105,8 +1129,9 @@ Item {
             HistoryTableHeader {
                 id: tableHeader
                 objectName: "historyTableHeader"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 32
+                Layout.minimumWidth: page.tableWidth
+                Layout.preferredWidth: page.tableWidth
+                Layout.preferredHeight: implicitHeight
                 // Its drop and width guides reach down over the rows.
                 z: 1
                 layout: page.columnLayout
@@ -1119,11 +1144,11 @@ Item {
                 onCustomizeRequested: columnsDialog.open()
             }
 
-            // Expanded notes add to the page's scroll height. Page capacity
-            // still comes from the uniform main rows.
+            // Wrapped rows and notes add scroll height without changing page capacity.
             ColumnLayout {
                 id: rowsColumn
-                Layout.fillWidth: true
+                Layout.minimumWidth: page.tableWidth
+                Layout.preferredWidth: page.tableWidth
                 spacing: 0
 
                 Repeater {
@@ -1141,7 +1166,7 @@ Item {
                         readonly property bool hasReflection: !!reflection.text
 
                         Layout.fillWidth: true
-                        Layout.preferredHeight: page.rowHeight + (reflectionPanel.active ? reflectionPanel.implicitHeight : 0)
+                        Layout.preferredHeight: rowSurface.height + (reflectionPanel.active ? reflectionPanel.implicitHeight : 0)
                         color: {
                             if (runRow.selected || rowAction.down)
                                 return Theme.accentMuted
@@ -1170,7 +1195,7 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
-                            height: page.rowHeight
+                            height: runCells.implicitHeight
 
                             HoverHandler { id: rowHover }
                             // Check boxes and note disclosure buttons are separate controls
@@ -1293,6 +1318,7 @@ Item {
             RowLayout {
                 id: pagerRow
                 Layout.fillWidth: true
+                Layout.maximumWidth: contentColumn.width
                 Layout.preferredHeight: 34
                 spacing: 8
 

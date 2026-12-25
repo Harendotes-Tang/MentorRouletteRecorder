@@ -487,8 +487,7 @@ ColumnLayout {
                                     renderType: Theme.bodyRenderType
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    ElideTip {}
+                                    wrapMode: Text.Wrap
                                     text: pane.store.entryName(entry.modelData.content)
                                     // Left out: told by colour, never by fading the text.
                                     color: entry.twin || entry.problem || entry.leftOut ? Theme.textSecondary : Theme.textPrimary

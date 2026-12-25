@@ -29,7 +29,7 @@
     </message>
     <message>
         <source>旧记录若已计入起始次数，导入时确认后会自动扣减。</source>
-        <translation>舊紀錄若已計入起始次數，匯入時確認後會自動扣減。</translation>
+        <translation>舊記錄若已計入起始次數，匯入時確認後會自動扣減。</translation>
     </message>
     <message>
         <source>目标</source>
@@ -191,7 +191,7 @@
     </message>
     <message>
         <source>正在用其他玩家分享的校准记录，排本和进本还在核对。</source>
-        <translation>正在用其他玩家分享的校準記錄，排本和進本還在核對中。</translation>
+        <translation>正在使用其他玩家分享的校準來記錄，排本和進本還在核對中。</translation>
     </message>
     <message>
         <source>正在用其他玩家分享的校准自动记录。</source>
@@ -290,11 +290,11 @@
     <name>CalibrationDialog</name>
     <message>
         <source>顶级迷宫</source>
-        <translation>頂級迷宮</translation>
+        <translation>高難度</translation>
     </message>
     <message>
         <source>满级迷宫</source>
-        <translation>滿級迷宮</translation>
+        <translation>100級</translation>
     </message>
     <message>
         <source>拾级迷宫</source>
@@ -302,7 +302,7 @@
     </message>
     <message>
         <source>练级迷宫</source>
-        <translation>練級迷宮</translation>
+        <translation>練級</translation>
     </message>
     <message>
         <source>讨伐歼灭战</source>
@@ -326,7 +326,7 @@
     </message>
     <message>
         <source>指导者任务</source>
-        <translation>指導者任務</translation>
+        <translation>指導者</translation>
     </message>
     <message>
         <source>纷争前线</source>
@@ -385,7 +385,7 @@
     <name>CalibrationEvidenceDialog</name>
     <message>
         <source>预览新区服候选摘要</source>
-        <translation>預覽新伺服器地區的候選摘要</translation>
+        <translation>預覽新區服的候選摘要</translation>
     </message>
     <message>
         <source>预览校准证据摘要</source>
@@ -393,7 +393,7 @@
     </message>
     <message>
         <source>下方是将公开的完整 JSON。仅包含区服、版本、随机编号及判据或报文元数据，不含原始报文、角色、IP、设备标识和精确游戏时间线。</source>
-        <translation>下方是將公開的完整 JSON。僅包含伺服器地區、版本、隨機任務編號及判斷依據或封包中繼資料，不含原始封包、角色、IP、裝置識別碼和精確的遊戲時間軸。</translation>
+        <translation>下方是將公開的完整 JSON。僅包含區服、版本、隨機產生的編號及判斷依據或封包中繼資料，不含原始封包、角色資訊、IP 位址、裝置識別碼和精確的遊戲時間軸。</translation>
     </message>
     <message>
         <source>提交后，你的 GitHub 账号、Issue 时间和摘要会公开，编辑或删除也可能留下历史及副本。预览和取消不会上传、复制或打开浏览器。</source>
@@ -592,7 +592,7 @@
     </message>
     <message>
         <source>已导出证据路径，含原始负载时请仅交给维护者</source>
-        <translation>已匯出證據路徑，含原始負載時請只交給維護者</translation>
+        <translation>已匯出的證據檔案路徑。若檔案含有原始負載，請只交給維護者。</translation>
     </message>
     <message>
         <source>推断</source>
@@ -709,7 +709,7 @@
     </message>
     <message>
         <source>尚未匹配</source>
-        <translation>尚未比對</translation>
+        <translation>尚未找到相符的設定檔</translation>
     </message>
     <message>
         <source>仅供事后核对，不计入正式记录、统计、成就与播报。更改模式后，请停止并重新开始捕获。</source>
@@ -975,7 +975,7 @@
     </message>
     <message>
         <source>尚未识别游戏版本或区服 · 暂时不会自动记录</source>
-        <translation>尚未辨識遊戲版本或伺服器地區 · 暫時不會自動記錄</translation>
+        <translation>尚未辨識遊戲版本或區服 · 暫時不會自動記錄</translation>
     </message>
     <message>
         <source>当前游戏版本暂不支持自动记录</source>
@@ -1123,7 +1123,7 @@
     </message>
     <message>
         <source>区服未适配</source>
-        <translation>區服未適配</translation>
+        <translation>尚未支援此區服</translation>
     </message>
     <message>
         <source>版本不支持</source>
@@ -1167,7 +1167,7 @@
     </message>
     <message>
         <source>尚未识别游戏版本或区服</source>
-        <translation>尚未辨識遊戲版本或伺服器地區</translation>
+        <translation>尚未辨識遊戲版本或區服</translation>
     </message>
     <message>
         <source>这个区服暂时不会自动记录</source>
@@ -1267,7 +1267,7 @@
     </message>
     <message>
         <source>已保存网卡偏好</source>
-        <translation>已儲存網卡偏好</translation>
+        <translation>已儲存網路卡偏好</translation>
     </message>
 </context>
 <context>
@@ -1466,7 +1466,7 @@
     </message>
     <message>
         <source>网络路径：游戏通过本机回环连接转接。</source>
-        <translation>網路路徑：遊戲透過本機回環連線轉接。</translation>
+        <translation>網路路徑：遊戲流量透過本機回送連線轉接。</translation>
     </message>
     <message>
         <source>网络路径：游戏通过本机转接。</source>
@@ -1474,19 +1474,19 @@
     </message>
     <message>
         <source>网络路径：游戏连接经过多个网卡。</source>
-        <translation>網路路徑：遊戲連線經過多個網路介面卡。</translation>
+        <translation>網路路徑：遊戲連線經過多張網路卡。</translation>
     </message>
     <message>
         <source>网络路径：游戏连接在正在读取的网卡上。</source>
-        <translation>網路路徑：遊戲連線位於正在讀取的網路介面卡。</translation>
+        <translation>網路路徑：軟體正在讀取遊戲連線所使用的網路卡資料。</translation>
     </message>
     <message>
         <source>网络路径：游戏连接所在的网卡没有在读取。</source>
-        <translation>網路路徑：遊戲連線所在的網路介面卡沒有在讀取。</translation>
+        <translation>網路路徑：軟體並未讀取遊戲連線所使用的網路卡資料。</translation>
     </message>
     <message>
         <source>网络路径：暂未找到游戏连接所在的网卡。</source>
-        <translation>網路路徑：暫未找到遊戲連線所在的網路介面卡。</translation>
+        <translation>網路路徑：尚未找到遊戲連線所在的網路卡。</translation>
     </message>
     <message>
         <source>网络路径：仅检测到 IPv6 连接，当前暂不支持读取。</source>
@@ -1498,11 +1498,11 @@
     </message>
     <message>
         <source>部分网络路径未能监听，请重新检测网卡或导出诊断报告。</source>
-        <translation>部分網路路徑未能監聽，請重新偵測網路介面卡或匯出診斷報告。</translation>
+        <translation>部分網路路徑未能監聽，請重新偵測網路卡或匯出診斷報告。</translation>
     </message>
     <message>
         <source>网卡较多，目前仅监听部分候选路径。</source>
-        <translation>網路介面卡較多，目前僅監聽部分候選路徑。</translation>
+        <translation>網路卡較多，目前僅監聽部分候選路徑。</translation>
     </message>
     <message>
         <source>从 npcap.com 下载安装包（需要管理员权限）。</source>
@@ -1804,7 +1804,7 @@
     </message>
     <message>
         <source>无法从安装路径判断区服。请在「设置 → 通用」中选择实际使用的国服、繁中服或国际服，保存后会重新检查。</source>
-        <translation>無法依安裝路徑判斷區服。請在「設定 → 一般」中選擇實際使用的中國服、繁中服或國際服，儲存後會重新檢查。</translation>
+        <translation>無法依安裝路徑判斷區服。請在「設定 → 一般」中選擇實際使用的國服、繁中服或國際服，儲存後會重新檢查。</translation>
     </message>
     <message>
         <source>设置区服</source>
@@ -1836,7 +1836,7 @@
     </message>
     <message>
         <source>尚未识别游戏版本或区服</source>
-        <translation>尚未辨識遊戲版本或伺服器地區</translation>
+        <translation>尚未辨識遊戲版本或區服</translation>
     </message>
     <message>
         <source>这个区服暂不支持自动记录</source>
@@ -1880,7 +1880,7 @@
     </message>
     <message>
         <source>这个区服还没有适配，暂时不能自动记录，请先手动记录。校准不会自动开始；愿意帮忙适配的话，可以按「采证步骤」采集线索。</source>
-        <translation>這個區服尚未適配，暫時無法自動記錄，請先手動記錄。校準不會自動開始；若願意協助適配，可以按「採證步驟」採集線索。</translation>
+        <translation>這個區服尚未支援自動記錄，請先手動記錄。校準不會自動開始。若願意協助新增支援，可依「採證步驟」收集線索。</translation>
     </message>
     <message>
         <source>暂时不能自动记录，请先手动记录。</source>
@@ -2003,7 +2003,7 @@
     </message>
     <message>
         <source>被动监听 · 不发包 · 不注入</source>
-        <translation>被動監聽 · 不發包 · 不注入</translation>
+        <translation>被動監聽 · 不傳送封包 · 不注入</translation>
     </message>
 </context>
 <context>
@@ -2018,7 +2018,7 @@
     </message>
     <message>
         <source>只统计进入解析判定的报文。自动记录状态见上方。</source>
-        <translation>只統計進入解析判定的訊息。自動記錄狀態請見上方。</translation>
+        <translation>只統計進入解析判定的封包。自動記錄狀態請見上方。</translation>
     </message>
     <message>
         <source>采集器未报告数据读取计数（未连接，或对端是更早的版本）。此处不显示任何数字。</source>
@@ -2065,11 +2065,11 @@
     <name>CaptureRegionSelector</name>
     <message>
         <source>自动识别</source>
-        <translation>自動識別</translation>
+        <translation>自動辨識</translation>
     </message>
     <message>
         <source>国服 CN</source>
-        <translation>中國服 CN</translation>
+        <translation>國服 CN</translation>
     </message>
     <message>
         <source>繁中服 TC</source>
@@ -2085,7 +2085,7 @@
     </message>
     <message>
         <source>优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。</source>
-        <translation>優先依遊戲執行檔識別區服，其次看安裝路徑。仍無法識別時可手動選擇。</translation>
+        <translation>軟體會先依遊戲執行檔辨識區服，再檢查安裝路徑。若仍無法辨識，可手動選擇。</translation>
     </message>
 </context>
 <context>
@@ -2108,7 +2108,7 @@
     </message>
     <message>
         <source>帮助适配其他区服</source>
-        <translation>協助支援其他伺服器地區</translation>
+        <translation>協助支援其他區服</translation>
     </message>
     <message>
         <source>采证中 · %1</source>
@@ -2128,7 +2128,7 @@
     </message>
     <message>
         <source>按步骤采集报文元数据，未适配的区服仍不正式记录</source>
-        <translation>按步驟採集報文中繼資料，未適配的區服仍不正式記錄</translation>
+        <translation>依步驟收集封包中繼資料。尚未支援的區服仍不會產生正式記錄。</translation>
     </message>
     <message>
         <source>排在下一轮：上一轮回传后，点「开始下一轮」开始</source>
@@ -2144,7 +2144,7 @@
     </message>
     <message>
         <source>角色识别采证</source>
-        <translation>角色識別採證</translation>
+        <translation>角色辨識採證</translation>
     </message>
     <message>
         <source>两个角色轮流登录，核实软件能否区分它们；不新增正式记录</source>
@@ -2184,18 +2184,6 @@
     <message>
         <source>自动选择（唯一推荐网卡）</source>
         <translation>自動選擇（唯一推薦的網路卡）</translation>
-    </message>
-    <message>
-        <source>未命名适配器</source>
-        <translation>未命名網路介面</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · 推荐</source>
-        <translation>%1 · %2 · 推薦</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>已取消等待</source>
@@ -2267,7 +2255,7 @@
     </message>
     <message>
         <source>网络适配器</source>
-        <translation>網路介面</translation>
+        <translation>網路卡</translation>
     </message>
     <message>
         <source>验证取证网络适配器</source>
@@ -2279,7 +2267,7 @@
     </message>
     <message>
         <source>区服</source>
-        <translation>伺服器地區</translation>
+        <translation>區服</translation>
     </message>
     <message>
         <source>区服与界面语言分别设置。请选择实际区服：繁中服为 TC，国际服为 GLOBAL；监听或采证期间不可修改。</source>
@@ -2357,11 +2345,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>给「原有记录」起个名字</source>
-        <translation>為「原有紀錄」取個名字</translation>
+        <translation>為「原有記錄」取個名字</translation>
     </message>
     <message>
         <source>软件已经认出这个角色，新记录照常计入「原有记录」，已有记录和成就进度不变。给它起个名字，以后有多个角色时更容易区分。</source>
-        <translation>軟體已經認出這個角色，新記錄照常計入「原有紀錄」，已有記錄和成就進度不變。為它取個名字，以後有多個角色時更容易區分。</translation>
+        <translation>軟體已經認出這個角色，新記錄照常計入「原有記錄」，已有記錄和成就進度不變。為它取個名字，以後有多個角色時更容易區分。</translation>
     </message>
     <message>
         <source>给它起名</source>
@@ -2425,11 +2413,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>输入角色名并确认绑定「原有记录」。已有记录和成就进度会保留。</source>
-        <translation>輸入角色名稱並確認綁定「原有紀錄」。已有紀錄與成就進度會保留。</translation>
+        <translation>輸入角色名稱並確認綁定「原有記錄」。已有記錄與成就進度會保留。</translation>
     </message>
     <message>
         <source>登记并绑定原有记录</source>
-        <translation>登記並綁定原有紀錄</translation>
+        <translation>登記並綁定「原有記錄」</translation>
     </message>
 </context>
 <context>
@@ -2632,7 +2620,7 @@ SHA256：%3</translation>
     <message>
         <source>已有基数与已记录完成次数的合计超过支持上限，请减小已有基数。</source>
         <comment>baseline.total_too_large</comment>
-        <translation>現有基數與已記錄完成次數的合計超過支援上限，請減少現有基數。</translation>
+        <translation>起始次數與已記錄的完成次數合計超過支援上限，請減少起始次數。</translation>
     </message>
     <message>
         <source>进出副本的检查还没完成。请保持软件开启，照常进本并打完离开，之后查看校准进度。</source>
@@ -2744,12 +2732,12 @@ SHA256：%3</translation>
         <source>进入副本：{duty}（仅靠排队和进本核对时，记入的是排队时间）</source>
         <comment>calibration.event.duty_enter_named_queue</comment>
         <extracomment>Placeholders: {duty} a duty name, already in the interface language. Keep every {placeholder} exactly as written.</extracomment>
-        <translation>進入副本：{duty}（僅靠排隊和進本核對時，記入的是排隊時間）</translation>
+        <translation>進入副本：{duty}（僅靠排隊和進本核對時，記錄的是開始排隊的時間點）</translation>
     </message>
     <message>
         <source>进入副本（仅靠排队和进本核对时，记入的是排队时间）</source>
         <comment>calibration.event.duty_enter_queue</comment>
-        <translation>進入副本（僅靠排隊和進本核對時，記入的是排隊時間）</translation>
+        <translation>進入副本（僅靠排隊和進本核對時，記錄的是開始排隊的時間點）</translation>
     </message>
     <message>
         <source>离开副本</source>
@@ -2918,7 +2906,7 @@ SHA256：%3</translation>
     <message>
         <source>核对幂等结果缺失。</source>
         <comment>candidate.idempotency_missing</comment>
-        <translation>核對的冪等結果缺失。</translation>
+        <translation>核對請求的冪等記錄中缺少核對結果。</translation>
     </message>
     <message>
         <source>该候选观测不存在或已超出保留期，请刷新后重试。</source>
@@ -2953,7 +2941,7 @@ SHA256：%3</translation>
     <message>
         <source>首包连接状态容量已满。</source>
         <comment>capture.fault.connection_table_full</comment>
-        <translation>首包連線狀態容量已滿。</translation>
+        <translation>用來追蹤首個封包的連線狀態表已滿。</translation>
     </message>
     <message>
         <source>抓包监视器报告了致命错误，抓包已停止。详情见本机诊断日志。</source>
@@ -2978,7 +2966,7 @@ SHA256：%3</translation>
     <message>
         <source>首包原始缓冲容量已满，无法保证流前缀完整。</source>
         <comment>capture.fault.raw_buffer_full</comment>
-        <translation>首包原始緩衝區容量已滿，無法保證資料流前綴完整。</translation>
+        <translation>首個封包的原始資料緩衝區已滿，無法保證資料流開頭完整。</translation>
     </message>
     <message>
         <source>检测到 {count} 个 FFXIV 进程。请在总览或捕获诊断页确认当前记录对象。</source>
@@ -3125,7 +3113,7 @@ SHA256：%3</translation>
     <message>
         <source>自动检测未能打开任何候选网卡。请在下方手动选择网卡后重试。</source>
         <comment>capture.start.adapter_candidates_unavailable</comment>
-        <translation>自動偵測未能開啟任何候選網卡。請在下方手動選擇網卡後重試。</translation>
+        <translation>自動偵測未能開啟任何候選網路卡。請在下方手動選擇網路卡後重試。</translation>
     </message>
     <message>
         <source>无法确定游戏流量所在的网卡（不做猜测）。请在诊断页手动选择一张网卡后重试。</source>
@@ -3220,12 +3208,12 @@ SHA256：%3</translation>
     <message>
         <source>Npcap 没能打开或读取抓包网卡，采证没有读到数据。请把 Npcap 更新到最新版后再试；仍然失败时，在第 1 步改选实际上网用的网卡。</source>
         <comment>capture.validation.failed_npcap</comment>
-        <translation>Npcap 無法開啟或讀取擷取用的網卡，採證沒有讀到資料。請將 Npcap 更新到最新版後再試；若仍然失敗，請在第 1 步改選實際上網使用的網卡。</translation>
+        <translation>Npcap 無法開啟或讀取擷取用的網路卡，採證沒有讀到資料。請將 Npcap 更新到最新版後再試；若仍然失敗，請在第 1 步改選實際上網使用的網路卡。</translation>
     </message>
     <message>
         <source>本软件还读不懂这个游戏版本的数据，采证没有读到内容。这需要维护者适配，请照常回传已有的文件和诊断报告。</source>
         <comment>capture.validation.failed_game_data_format</comment>
-        <translation>本軟體還無法讀懂這個遊戲版本的資料，採證沒有讀到內容。這需要維護者適配，請照常回傳已有的檔案和診斷報告。</translation>
+        <translation>本軟體還無法讀懂這個遊戲版本的資料，採證沒有讀到內容。需要由維護者新增對此版本的支援，請照常回傳已有的檔案和診斷報告。</translation>
     </message>
     <message>
         <source>读不到游戏主程序，采证没有读到数据。请确认游戏仍在运行后再试；仍然失败时，请回传已有的文件和诊断报告。</source>
@@ -3266,7 +3254,7 @@ SHA256：%3</translation>
     <message>
         <source>仅验证，不自动记录。正在保存脱敏取证，可添加事件标记。</source>
         <comment>capture.validation.recording</comment>
-        <translation>僅驗證，不自動記錄。正在儲存去識別化的取證，可新增事件標記。</translation>
+        <translation>僅驗證，不自動記錄。正在儲存去識別化的取證資料，可新增事件標記。</translation>
     </message>
     <message>
         <source>验证会话仍在进行，请先停止。</source>
@@ -3321,7 +3309,7 @@ SHA256：%3</translation>
     <message>
         <source>仅验证，不自动记录。无法从安装路径判断区服。请在设置里手动指定区服（国服 / 繁中服 / 国际服）后重试。</source>
         <comment>capture.validation.waiting_region</comment>
-        <translation>僅驗證，不自動記錄。無法從安裝路徑判斷伺服器地區。請在設定中手動指定伺服器地區（國服 / 繁中服 / 國際服）後重試。</translation>
+        <translation>僅驗證，不自動記錄。無法從安裝路徑判斷區服。請在設定中手動指定區服（國服 / 繁中服 / 國際服）後重試。</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。游戏已有连接，请退出并重新启动游戏，验证将自动继续。</source>
@@ -3533,22 +3521,22 @@ SHA256：%3</translation>
     <message>
         <source>没有权限读取游戏安装路径，区服与客户端版本将保持未知；此时不会进行任何自动记录。</source>
         <comment>capture.game.path_denied</comment>
-        <translation>沒有權限讀取遊戲安裝路徑，伺服器地區與用戶端版本將保持未知；此時不會進行任何自動記錄。</translation>
+        <translation>沒有權限讀取遊戲安裝路徑，區服與用戶端版本將保持未知；此時不會進行任何自動記錄。</translation>
     </message>
     <message>
         <source>无法确定游戏安装路径，区服与客户端版本将保持未知；此时不会进行任何自动记录。</source>
         <comment>capture.game.path_unknown</comment>
-        <translation>無法確定遊戲安裝路徑，伺服器地區與用戶端版本將保持未知；此時不會進行任何自動記錄。</translation>
+        <translation>無法確定遊戲安裝路徑，區服與用戶端版本將保持未知；此時不會進行任何自動記錄。</translation>
     </message>
     <message>
         <source>无法从安装路径判断区服（路径同时含有多个区服的标记）。请到设置里手动指定区服（国服 / 繁中服 / 国际服）；在此之前不会进行任何自动记录。</source>
         <comment>capture.game.region_ambiguous</comment>
-        <translation>無法從安裝路徑判斷伺服器地區（路徑同時含有多個伺服器地區的標記）。請到設定中手動指定伺服器地區（國服 / 繁中服 / 國際服）；在此之前不會進行任何自動記錄。</translation>
+        <translation>無法從安裝路徑判斷區服（路徑同時含有多個區服的標記）。請到設定中手動指定區服（國服 / 繁中服 / 國際服）；在此之前不會進行任何自動記錄。</translation>
     </message>
     <message>
         <source>无法从安装路径判断区服（路径可读，但不含可识别的区服标记）。请到设置里手动指定区服（国服 / 繁中服 / 国际服）；在此之前不会进行任何自动记录。</source>
         <comment>capture.game.region_unmarked</comment>
-        <translation>無法從安裝路徑判斷伺服器地區（路徑可讀取，但不含可辨識的伺服器地區標記）。請到設定中手動指定伺服器地區（國服 / 繁中服 / 國際服）；在此之前不會進行任何自動記錄。</translation>
+        <translation>無法從安裝路徑判斷區服（路徑可讀取，但不含可辨識的區服標記）。請到設定中手動指定區服（國服 / 繁中服 / 國際服）；在此之前不會進行任何自動記錄。</translation>
     </message>
     <message>
         <source>上次自动记录尚未完全停止，本次监听未开始。请稍后重试；仍失败时重启软件并导出诊断报告。</source>
@@ -3573,12 +3561,12 @@ SHA256：%3</translation>
     <message>
         <source>数据目录里的 identity-probe.key 不是当前用户可用的密钥，角色识别采证没有开始，也没有生成文件。它不会被自动重建；确认不再需要和以前的采证比对后，删除这个文件再试。</source>
         <comment>capture.validation.failed_identity_key_invalid</comment>
-        <translation>資料目錄裡的 identity-probe.key 不是目前使用者可用的金鑰，角色識別採證沒有開始，也沒有產生檔案。它不會被自動重建；確認不再需要和以前的採證比對後，刪除這個檔案再試。</translation>
+        <translation>資料目錄中的 identity-probe.key 不是目前使用者可用的金鑰，因此角色辨識採證未開始，也沒有產生採證檔案。軟體不會自動重建金鑰。確認不再需要與先前的採證資料比對後，請刪除 identity-probe.key 再試。</translation>
     </message>
     <message>
         <source>暂时读不到角色识别采证要用的本机密钥，采证没有开始，也没有生成文件。请稍后再试；详情见本机诊断日志。</source>
         <comment>capture.validation.failed_identity_key_unreadable</comment>
-        <translation>暫時讀不到角色識別採證要用的本機金鑰，採證沒有開始，也沒有產生檔案。請稍後再試；詳情請見本機診斷記錄檔。</translation>
+        <translation>暫時讀不到角色辨識採證要用的本機金鑰，採證沒有開始，也沒有產生檔案。請稍後再試；詳情請見本機診斷記錄檔。</translation>
     </message>
     <message>
         <source>上一次采集验证未能完全结束，正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。</source>
@@ -3639,57 +3627,57 @@ SHA256：%3</translation>
     <message>
         <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.job_and_pop</comment>
-        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會帶上職業，偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會帶上職業，偵測到配對彈出視窗時，會記錄視窗出現的時間，未偵測到時仍會記錄開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
     </message>
     <message>
         <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
         <comment>calibration.provisional.job_only</comment>
-        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
+        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記錄的是開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
         <comment>calibration.provisional.job_only_popup</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時，會記錄視窗出現的時間，未偵測到時仍會記錄開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
     </message>
     <message>
         <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.pop_only</comment>
-        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後偵測到配對彈出視窗時，會記錄視窗出現的時間，未偵測到時仍會記錄開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
     </message>
     <message>
         <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.recording</comment>
-        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記錄的是開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.recording_popup</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時，會記錄視窗出現的時間，未偵測到時仍會記錄開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
     </message>
     <message>
         <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
         <comment>calibration.provisional.searching</comment>
-        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在嘗試辨識配對彈出視窗，找到後會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
+        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記錄的是開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在嘗試辨識配對彈出視窗，找到後會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
         <comment>calibration.provisional.searching_job</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在嘗試辨識職業，找到後會請你核對時間軸；在此之前，新記錄的職業為未知。你可以照常遊戲。</translation>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時，會記錄視窗出現的時間，未偵測到時仍會記錄開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在嘗試辨識職業，找到後會請你核對時間軸；在此之前，新記錄的職業為未知。你可以照常遊戲。</translation>
     </message>
     <message>
         <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
         <comment>calibration.provisional.searching_more</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在繼續校準，有新發現時會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時，會記錄視窗出現的時間，未偵測到時仍會記錄開始排隊的時間點。單純取消排隊不會產生記錄。但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在繼續校準，有新發現時會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
     </message>
     <message>
         <source>设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_override_mismatch</comment>
-        <translation>設定中手動指定的伺服器地區、這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致，因此暫不進行任何自動記錄。安裝路徑能明確表明伺服器地區時以路徑為準：如果手動指定的伺服器地區選錯了，請到設定中清除它；如果是安裝資料夾的名稱讓軟體認錯了伺服器地區，請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
+        <translation>設定中手動指定的區服、這個用戶端的安裝路徑和它的程式檔案表明的區服不一致，因此暫不進行任何自動記錄。安裝路徑能明確表明區服時以路徑為準：如果手動指定的區服選錯了，請到設定中清除它；如果是安裝資料夾的名稱讓軟體認錯了區服，請把遊戲移到名稱裡不含其他區服字樣的資料夾，再重新啟動遊戲。</translation>
     </message>
     <message>
         <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_path_executable_mismatch</comment>
-        <translation>這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致，因此暫不進行任何自動記錄。多半是安裝資料夾的名稱讓軟體認錯了伺服器地區：請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
+        <translation>這個用戶端的安裝路徑和它的程式檔案表明的區服不一致，因此暫不進行任何自動記錄。多半是安裝資料夾的名稱讓軟體認錯了區服：請把遊戲移到名稱裡不含其他區服字樣的資料夾，再重新啟動遊戲。</translation>
     </message>
     <message>
         <source>当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。</source>
@@ -3714,7 +3702,7 @@ SHA256：%3</translation>
     <message>
         <source>仅验证，不自动记录。设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.validation.waiting_region_mismatch</comment>
-        <translation>僅驗證，不自動記錄。設定中手動指定的伺服器地區、這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致。安裝路徑能明確表明伺服器地區時以路徑為準：如果手動指定的伺服器地區選錯了，請到設定中清除它；如果是安裝資料夾的名稱讓軟體認錯了伺服器地區，請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
+        <translation>僅驗證，不自動記錄。設定中手動指定的區服、這個用戶端的安裝路徑和它的程式檔案表明的區服不一致。安裝路徑能明確表明區服時以路徑為準：如果手動指定的區服選錯了，請到設定中清除它；如果是安裝資料夾的名稱讓軟體認錯了區服，請把遊戲移到名稱裡不含其他區服字樣的資料夾，再重新啟動遊戲。</translation>
     </message>
     <message>
         <source>「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。</source>
@@ -3809,7 +3797,7 @@ SHA256：%3</translation>
     <message>
         <source>单元格的真假值无法读取，请在原表格中修正后重试。</source>
         <comment>import.cell.boolean_invalid</comment>
-        <translation>儲存格的真假值無法讀取，請在原始表格中修正後重試。</translation>
+        <translation>儲存格的布林值無法讀取，請在原始表格中修正後重試。</translation>
     </message>
     <message>
         <source>工作表日期/时间格式不明确；请补充完整格式后导入。</source>
@@ -3909,7 +3897,7 @@ SHA256：%3</translation>
     <message>
         <source>所选记录为空、重复或过多，请重新勾选可导入的记录。</source>
         <comment>import.commit.selection_invalid</comment>
-        <translation>所選記錄為空、重複或過多，請重新勾選可匯入的記錄。</translation>
+        <translation>未選取記錄、選取了重複的記錄，或選取的筆數過多。請重新勾選可匯入的記錄。</translation>
     </message>
     <message>
         <source>软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</source>
@@ -3934,7 +3922,7 @@ SHA256：%3</translation>
     <message>
         <source>JSON 文件需要包含一组记录，请按 JSON 导入模板填写。</source>
         <comment>import.json.not_array</comment>
-        <translation>JSON 檔案需要包含一組記錄，請依 JSON 匯入範本填寫。</translation>
+        <translation>JSON 檔案的最外層必須是記錄陣列，請依 JSON 匯入範本填寫。</translation>
     </message>
     <message>
         <source>这条记录的 JSON 格式不正确，请按导入模板填写。</source>
@@ -5020,12 +5008,12 @@ SHA256：%3</translation>
     <message>
         <source>还不知道游戏属于哪个区服。</source>
         <comment>profile.unavailable.region_unknown</comment>
-        <translation>還不知道遊戲屬於哪個伺服器地區。</translation>
+        <translation>還不知道遊戲屬於哪個區服。</translation>
     </message>
     <message>
         <source>目前还不支持这个区服的自动记录。</source>
         <comment>profile.unavailable.region_unsupported</comment>
-        <translation>目前還不支援這個伺服器地區的自動記錄。</translation>
+        <translation>目前還不支援這個區服的自動記錄。</translation>
     </message>
     <message>
         <source>未记录心情仅适用于导入的心得。</source>
@@ -5194,7 +5182,7 @@ SHA256：%3</translation>
     <message>
         <source>这份校准码不能用于当前游戏，不同区服的校准码不能通用。请导入当前区服的校准码，或使用「本机校准」。</source>
         <comment>sharing.import.other_region</comment>
-        <translation>這份校準碼不能用於目前的遊戲，不同伺服器地區的校準碼不能通用。請匯入目前伺服器地區的校準碼，或使用「本機校準」。</translation>
+        <translation>這份校準碼不能用於目前的遊戲，不同區服的校準碼不能通用。請匯入目前區服的校準碼，或使用「本機校準」。</translation>
     </message>
     <message>
         <source>这份共享校准已被撤回，不能继续用于记录。请向分享者获取新校准码，或使用「本机校准」。</source>
@@ -5244,7 +5232,7 @@ SHA256：%3</translation>
     <message>
         <source>密钥只能包含可见的英文字符，不能有空格，最多 512 个字符。</source>
         <comment>speech.api_key_invalid</comment>
-        <translation>金鑰只能包含可見的英文字元，不能有空格，最多 512 個字元。</translation>
+        <translation>金鑰僅能包含可見的 ASCII 字元，不得含空格，最多 512 個字元。</translation>
     </message>
     <message>
         <source>请先选择在线语音服务并填写区域或接口地址，再填写密钥。</source>
@@ -5304,7 +5292,7 @@ SHA256：%3</translation>
     <message>
         <source>语音服务的额度或频率用完了，请稍后再试。</source>
         <comment>speech.failure.quota</comment>
-        <translation>語音服務的額度或頻率已用完，請稍後再試。</translation>
+        <translation>已達語音服務的用量或請求頻率上限，請稍後再試。</translation>
     </message>
     <message>
         <source>语音服务响应超时，这一句改用本机语音。</source>
@@ -5429,7 +5417,7 @@ SHA256：%3</translation>
         <source>以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</source>
         <comment>startup.elevated_data_dir_elsewhere</comment>
         <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.</extracomment>
-        <translation>以系統管理員身分執行時，採集服務只使用預設位置的資料目錄，而這次指定的位置不是它，本軟體無法啟動。請以一般權限執行本軟體；如需以系統管理員身分執行，請取消對資料目錄位置的變更（例如環境變數 MR_DATA_DIR）。位置：{path}</translation>
+        <translation>以系統管理員身分執行時，採集服務只能使用預設的資料目錄。這次指定的位置並非預設位置，因此無法啟動本軟體。請以一般權限執行本軟體。若需以系統管理員身分執行，請取消對資料目錄位置的變更（例如環境變數 MR_DATA_DIR）。位置：{path}</translation>
     </message>
     <message>
         <source>以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</source>
@@ -5609,7 +5597,7 @@ SHA256：%3</translation>
     <message>
         <source>当前候选档案与开始时选择的档案不一致，请刷新采证页面。</source>
         <comment>candidate.round_profile_changed</comment>
-        <translation>目前的候選檔案與開始時選擇的檔案不一致，請重新整理採證頁面。</translation>
+        <translation>目前的候選設定檔與開始時選取的設定檔不一致，請重新整理採證頁面。</translation>
     </message>
     <message>
         <source>请先结束正在进行的候选采证。</source>
@@ -5854,7 +5842,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>%1有 %2 条提醒与宏</source>
-        <translation>%1有 %2 則提醒與巨集</translation>
+        <translation>%1 有 %2 則提醒與巨集</translation>
     </message>
     <message>
         <source>副本提醒与导随宏</source>
@@ -6056,7 +6044,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
-        <translation>在「副本統計」的「導隨池」允許連網後，背景服務會自動或依你的操作從 GitHub 或 GitCode 更新清單。來源能看到你的 IP 位址和查詢的區服。不會傳送本機遊戲版本、角色或導隨紀錄。關閉連網後仍可查詢本機清單。</translation>
+        <translation>在「副本統計」的「導隨池」允許連網後，背景服務會自動或依你的操作從 GitHub 或 GitCode 更新清單。來源能看到你的 IP 位址和查詢的區服。不會傳送本機遊戲版本、角色或導隨記錄。關閉連網後仍可查詢本機清單。</translation>
     </message>
     <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
@@ -6132,7 +6120,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>为了把记录归到对应的角色，软件会从登录时的流量里读出区分角色的标识，立刻换算成无法还原的标记，只把这个标记保存在本机。不读取角色名，标记不会离开这台电脑。不想要可以在「设置 → 通用」关掉。</source>
-        <translation>為了把記錄歸到對應的角色，軟體會從登入時的流量裡讀出區分角色的標識，立刻換算成無法還原的標記，只把這個標記保存在本機。不讀取角色名稱，標記不會離開這台電腦。不想要可以在「設定 → 一般」關掉。</translation>
+        <translation>為了將記錄歸到對應的角色，軟體會從登入時的網路流量讀取角色識別碼，立即轉換成無法還原的標記，並只在本機儲存這個標記。軟體不會讀取角色名稱，標記也不會離開這台電腦。你可以在「設定 → 一般」關閉這項功能。</translation>
     </message>
     <message>
         <source>记录保存在本机数据库，界面与后台服务只在本机通信。没有遥测或云同步，下列联网请求不会上传数据库。</source>
@@ -6386,7 +6374,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>伺服器地區</translation>
+        <translation>區服</translation>
     </message>
     <message>
         <source>语言</source>
@@ -6625,7 +6613,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>国服 CN</source>
-        <translation>中國服 CN</translation>
+        <translation>國服 CN</translation>
     </message>
     <message>
         <source>繁中服 TC</source>
@@ -7308,7 +7296,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>伺服器地區</translation>
+        <translation>區服</translation>
     </message>
     <message>
         <source>语言</source>
@@ -7332,7 +7320,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>请填写正文</source>
-        <translation>請填寫正文</translation>
+        <translation>請填寫內文</translation>
     </message>
     <message>
         <source>超过 15 行了，游戏里要拆成两个宏。</source>
@@ -7744,11 +7732,11 @@ SHA256：%3</translation>
     <name>DutyCommunityReview</name>
     <message>
         <source>核验管理</source>
-        <translation>核驗管理</translation>
+        <translation>查核管理</translation>
     </message>
     <message>
         <source>正在提交核验更新…</source>
-        <translation>正在提交核驗更新…</translation>
+        <translation>正在提交查核更新…</translation>
     </message>
     <message>
         <source>GitHub 工作流正在处理。</source>
@@ -7756,11 +7744,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>工作流尚未完成。可继续查询或查看运行。</source>
-        <translation>工作流程尚未完成。可繼續查詢或查看執行。</translation>
+        <translation>工作流程尚未完成。可繼續查詢或檢視執行紀錄。</translation>
     </message>
     <message>
         <source>共享库已显示新的核验状态。</source>
-        <translation>共享庫已顯示新的核驗狀態。</translation>
+        <translation>共享庫已顯示新的查核狀態。</translation>
     </message>
     <message>
         <source>条目又有更新，请以当前共享库状态为准。</source>
@@ -7768,11 +7756,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>条目修订已改变，请刷新后重新核验。</source>
-        <translation>條目修訂已變更，請重新整理後再核驗。</translation>
+        <translation>項目版本已變更，請重新整理後再查核。</translation>
     </message>
     <message>
         <source>工作流未完成更新，请查看运行。</source>
-        <translation>工作流程未完成更新，請查看執行。</translation>
+        <translation>工作流程未完成更新，請檢視執行紀錄。</translation>
     </message>
     <message>
         <source>提交结果无法确认，请先在 GitHub 检查工作流。</source>
@@ -7796,11 +7784,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>工作流已完成，但共享库还没显示新的核验状态（GitHub 的缓存可能要几分钟），请稍后点「刷新」。</source>
-        <translation>工作流程已完成，但共享庫還沒顯示新的核驗狀態（GitHub 的快取可能要幾分鐘），請稍後點「重新整理」。</translation>
+        <translation>工作流程已完成，但共享庫還沒顯示新的查核狀態（GitHub 的快取可能要幾分鐘），請稍後點「重新整理」。</translation>
     </message>
     <message>
         <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
-        <translation>記錄服務正忙，這次核驗沒有提交，請稍後再試。</translation>
+        <translation>記錄服務正忙，這次查核沒有提交，請稍後再試。</translation>
     </message>
     <message>
         <source>暂时无法查询工作流，可继续查询。</source>
@@ -7812,7 +7800,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>请先在共享库允许联网，以便更新和刷新核验状态。</source>
-        <translation>請先在共享庫允許連線，以便更新和重新整理核驗狀態。</translation>
+        <translation>請先在共享庫允許連線，以便更新和重新整理查核狀態。</translation>
     </message>
     <message>
         <source>刷新</source>
@@ -7824,11 +7812,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>未核验</source>
-        <translation>未核驗</translation>
+        <translation>未查核</translation>
     </message>
     <message>
         <source>已核验</source>
-        <translation>已核驗</translation>
+        <translation>已查核</translation>
     </message>
     <message>
         <source>正在刷新…</source>
@@ -7852,11 +7840,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>标记为已核验</source>
-        <translation>標記為已核驗</translation>
+        <translation>標記為已查核</translation>
     </message>
     <message>
         <source>改为未核验</source>
-        <translation>改為未核驗</translation>
+        <translation>改為未查核</translation>
     </message>
     <message>
         <source>继续查询</source>
@@ -7864,7 +7852,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>查看运行</source>
-        <translation>查看執行</translation>
+        <translation>檢視執行紀錄</translation>
     </message>
     <message>
         <source>打开工作流</source>
@@ -7999,7 +7987,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>会公开这 %1 项的类型、标题、正文、副本、BOSS / 阶段、职业、游戏版本、区服、语言、标签、来源和关联项，以及所选许可。只投稿你有权分享的文字，避免包含个人信息。</source>
-        <translation>會公開這 %1 項的類型、標題、正文、副本、BOSS / 階段、職業、遊戲版本、區服、語言、標籤、來源和關聯項目，以及所選授權。只投稿你有權分享的文字，避免包含個人資訊。</translation>
+        <translation>會公開這 %1 項的類型、標題、內文、副本、BOSS / 階段、職業、遊戲版本、區服、語言、標籤、來源和關聯項目，以及所選授權。只投稿你有權分享的文字，避免包含個人資訊。</translation>
     </message>
     <message>
         <source>收起全文</source>
@@ -8103,7 +8091,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>撤回后，这 %1 项不再出现在共享库里，别人不能再导入；已经导入的人在本地看到「已撤回」，你本地的条目照常保留。撤回不能取消，正文仍留在公开仓库的历史记录里；以后想再公开，需要新建一条再投稿。</source>
-        <translation>撤回後，這 %1 項不再出現在共享庫裡，別人不能再匯入；已經匯入的人在本機看到「已撤回」，你本機的條目照常保留。撤回不能取消，內文仍留在公開儲存庫的歷史紀錄裡；以後想再公開，需要新增一筆再投稿。</translation>
+        <translation>撤回後，這 %1 項不再出現在共享庫裡，別人不能再匯入；已經匯入的人在本機看到「已撤回」，你本機的條目照常保留。撤回不能取消，內文仍留在公開儲存庫的歷史記錄裡；以後想再公開，需要新增一筆再投稿。</translation>
     </message>
     <message>
         <source>选中的内容都已从共享库撤回，不能再投稿。</source>
@@ -8215,11 +8203,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>本地稿件基于第 %1 版，共享库已更新到第 %2 版。请返回条目，核对并应用来源更新后再投稿。</source>
-        <translation>本機稿件以第 %1 版為基礎，公開資料庫已更新至第 %2 版。請返回項目，比對並套用來源更新後再投稿。</translation>
+        <translation>本機稿件以第 %1 版為基礎，共享庫已更新至第 %2 版。請返回項目，比對並套用來源更新後再投稿。</translation>
     </message>
     <message>
         <source>此稿件缺少来源修订号。请对比共享库第 %1 版，确认后再投稿。</source>
-        <translation>此稿件缺少來源版本編號。請與公開資料庫第 %1 版比對，確認後再投稿。</translation>
+        <translation>此稿件缺少來源版本編號。請與共享庫第 %1 版比對，確認後再投稿。</translation>
     </message>
     <message>
         <source>收起对比</source>
@@ -8250,7 +8238,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>伺服器地區</translation>
+        <translation>區服</translation>
     </message>
     <message>
         <source>共享库先只显示你的区服和界面语言的内容，在这里取消勾选就能看到其他的</source>
@@ -8855,7 +8843,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导出的文件只包含这一轮的证据，其中也有软件读到的任务、职业和副本，以及你在这一轮中改过的答案。软件自己也会在本机保留这些报文内容最多 30 天，期间生成的数据库备份同样包含它们，删除那些备份即可清除。</source>
-        <translation>匯出的檔案只包含這一輪的證據，其中也有軟體讀到的任務、職業和副本，以及你在這一輪中改過的答案。軟體自己也會在本機保留這些報文內容最多 30 天，期間產生的資料庫備份同樣包含它們，刪除那些備份即可清除。</translation>
+        <translation>匯出的檔案只包含這一輪的證據，其中也有軟體讀到的任務、職業和副本，以及你在這一輪中改過的答案。軟體自己也會在本機保留這些封包內容最多 30 天，期間產生的資料庫備份同樣包含它們，刪除那些備份即可清除。</translation>
     </message>
     <message>
         <source>我已了解并同意这一轮记录这些报文的内容</source>
@@ -8867,7 +8855,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>软件识别到的情况</source>
-        <translation>軟體識別到的情況</translation>
+        <translation>軟體辨識到的情況</translation>
     </message>
     <message>
         <source>已修改</source>
@@ -8875,7 +8863,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>还没有识别到，可以自己填</source>
-        <translation>還沒有識別到，可以自己填</translation>
+        <translation>還沒辨識到，可以自行填寫</translation>
     </message>
     <message>
         <source>已看到 %1 / %2 种报文 · 共记下 %3 条</source>
@@ -8958,7 +8946,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>角色识别步骤</source>
-        <translation>角色識別步驟</translation>
+        <translation>角色辨識步驟</translation>
     </message>
     <message>
         <source>%1（可选）</source>
@@ -8979,10 +8967,6 @@ SHA256：%3</translation>
     <message>
         <source>重新确认</source>
         <translation>重新確認</translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>採證操作失敗：</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9032,10 +9016,6 @@ SHA256：%3</translation>
         <translation>事件發生後 3 秒內點。漏按的會自動記為「漏按」，不要事後補點。</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>採證操作失敗：</translation>
-    </message>
-    <message>
         <source>这一轮的情况</source>
         <translation>這一輪的情況</translation>
     </message>
@@ -9064,7 +9044,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>角色识别采证</source>
-        <translation>角色識別採證</translation>
+        <translation>角色辨識採證</translation>
     </message>
     <message>
         <source>核实能否区分你的不同角色 · 不新增正式记录</source>
@@ -9072,7 +9052,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>帮助适配其他区服 · 不新增正式记录</source>
-        <translation>幫助適配其他區服 · 不新增正式記錄</translation>
+        <translation>協助支援其他區服 · 不新增正式記錄</translation>
     </message>
     <message>
         <source>下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。</source>
@@ -9087,7 +9067,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>还没有收到报文</source>
-        <translation>還沒有收到報文</translation>
+        <translation>還沒有收到封包</translation>
     </message>
     <message>
         <source>正在取证 · 可以登录了</source>
@@ -9099,7 +9079,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已经登录了报文仍为 0 时，先截图，再停止并导出诊断。</source>
-        <translation>已經登入了報文仍為 0 時，先截圖，再停止並匯出診斷。</translation>
+        <translation>已經登入了封包仍為 0 時，先截圖，再停止並匯出診斷。</translation>
     </message>
     <message>
         <source>启动游戏后会自动开始取证，看到「正在取证」再登录。</source>
@@ -9118,20 +9098,16 @@ SHA256：%3</translation>
         <translation>停止採證</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>採證操作失敗：</translation>
-    </message>
-    <message>
         <source>登录后报文会一直增加</source>
-        <translation>登入後報文會一直增加</translation>
+        <translation>登入後封包會一直增加</translation>
     </message>
     <message>
         <source>登录后正常活动 30～60 秒，报文要一直增加</source>
-        <translation>登入後正常活動 30～60 秒，報文要一直增加</translation>
+        <translation>登入後正常活動 30～60 秒，封包要一直增加</translation>
     </message>
     <message>
         <source>报文 %1</source>
-        <translation>報文 %1</translation>
+        <translation>封包 %1</translation>
     </message>
     <message>
         <source>数据可读，接着排本</source>
@@ -9281,7 +9257,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>打开日志目录</source>
-        <translation>開啟日誌資料夾</translation>
+        <translation>開啟記錄檔資料夾</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9322,10 +9298,6 @@ SHA256：%3</translation>
     <message>
         <source>错误码：</source>
         <translation>錯誤碼：</translation>
-    </message>
-    <message>
-        <source>采证操作失败：</source>
-        <translation>採證操作失敗：</translation>
     </message>
     <message>
         <source>采证文件：%1</source>
@@ -9380,11 +9352,11 @@ SHA256：%3</translation>
     <name>EvidenceSession</name>
     <message>
         <source>报文一直为 0，解码失败在快速增加</source>
-        <translation>報文一直為 0，解碼失敗在快速增加</translation>
+        <translation>封包一直為 0，解碼失敗在快速增加</translation>
     </message>
     <message>
         <source>报文一直为 0</source>
-        <translation>報文一直為 0</translation>
+        <translation>封包一直為 0</translation>
     </message>
     <message>
         <source>解码失败在快速增加</source>
@@ -9392,7 +9364,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>选择区服和网卡</source>
-        <translation>選擇區服和網卡</translation>
+        <translation>選擇區服和網路卡</translation>
     </message>
     <message>
         <source>启动游戏，登录后确认数据可读</source>
@@ -9444,31 +9416,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>自动选择（唯一推荐网卡）</source>
-        <translation>自動選擇（唯一推薦網卡）</translation>
-    </message>
-    <message>
-        <source>未命名适配器</source>
-        <translation>未命名網路介面</translation>
-    </message>
-    <message>
-        <source>%1 · 推荐</source>
-        <translation>%1 · 推薦</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · 推荐</source>
-        <translation>%1 · %2 · 推薦</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>已选网卡不可用</source>
-        <translation>已選網卡無法使用</translation>
-    </message>
-    <message>
-        <source>自动选择</source>
-        <translation>自動選擇</translation>
+        <translation>自動選擇（唯一推薦的網路卡）</translation>
     </message>
     <message>
         <source>已进入游戏</source>
@@ -9668,7 +9616,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>【导随记录器 · 角色识别采证回报】</source>
-        <translation>【導隨記錄器 · 角色識別採證回報】</translation>
+        <translation>【導隨記錄器 · 角色辨識採證回報】</translation>
     </message>
     <message>
         <source>步骤：%1</source>
@@ -9712,7 +9660,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服设置 / 网卡：%1 · %2</source>
-        <translation>區服設定 / 網卡：%1 · %2</translation>
+        <translation>區服設定 / 網路卡：%1 · %2</translation>
     </message>
     <message>
         <source>加速器或 VPN：%1</source>
@@ -9744,7 +9692,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>计数：报文 %1 · 已写入标记 %2 · 解码失败 %3 · 队列丢弃 %4</source>
-        <translation>計數：報文 %1 · 已寫入標記 %2 · 解碼失敗 %3 · 佇列丟棄 %4</translation>
+        <translation>計數：封包 %1 · 已寫入標記 %2 · 解碼失敗 %3 · 佇列丟棄 %4</translation>
     </message>
     <message>
         <source>附件：%1</source>
@@ -9776,11 +9724,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>数据可读 · 报文 %1</source>
-        <translation>資料可讀 · 報文 %1</translation>
+        <translation>資料可讀 · 封包 %1</translation>
     </message>
     <message>
         <source>报文 %1</source>
-        <translation>報文 %1</translation>
+        <translation>封包 %1</translation>
     </message>
     <message>
         <source>已确认 %1 / 5 步</source>
@@ -9840,7 +9788,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>还没有收到报文</source>
-        <translation>還沒有收到報文</translation>
+        <translation>還沒有收到封包</translation>
     </message>
     <message>
         <source>正在保存</source>
@@ -9902,10 +9850,6 @@ SHA256：%3</translation>
         <translation>已經結束了，重新偵測</translation>
     </message>
     <message>
-        <source>采证操作失败：</source>
-        <translation>採證操作失敗：</translation>
-    </message>
-    <message>
         <source>错误码：</source>
         <translation>錯誤碼：</translation>
     </message>
@@ -9955,15 +9899,15 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>网络适配器</source>
-        <translation>網路介面卡</translation>
+        <translation>網路卡</translation>
     </message>
     <message>
         <source>采证网络适配器</source>
-        <translation>採證網路介面卡</translation>
+        <translation>採證網路卡</translation>
     </message>
     <message>
         <source>之前选择的网卡现在不可用。请改选「自动选择」或其他网卡后再开始。</source>
-        <translation>之前選擇的網卡現在無法使用。請改選「自動選擇」或其他網卡後再開始。</translation>
+        <translation>之前選擇的網路卡現在無法使用。請改選「自動選擇」或其他網路卡後再開始。</translation>
     </message>
     <message>
         <source>开始采证</source>
@@ -10002,7 +9946,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>报文</source>
-        <translation>報文</translation>
+        <translation>封包</translation>
     </message>
     <message>
         <source>+%1 / 秒</source>
@@ -10026,7 +9970,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>取证文件只存在本机</source>
-        <translation>取證檔案只存在本機</translation>
+        <translation>採證檔案只儲存在本機</translation>
     </message>
     <message>
         <source>不会自动上传</source>
@@ -10103,7 +10047,7 @@ SHA256：%3</translation>
     <name>GraphsTrendChart</name>
     <message>
         <source>%1 · %2 次</source>
-        <translation>%1 · %2 次</translation>
+        <translation>%1 · 通關 %2 次</translation>
     </message>
 </context>
 <context>
@@ -10223,7 +10167,7 @@ SHA256：%3</translation>
     <name>HistoryPage</name>
     <message>
         <source>搜索历史记录</source>
-        <translation>搜尋歷史紀錄</translation>
+        <translation>搜尋歷史記錄</translation>
     </message>
     <message>
         <source>组合筛选条件</source>
@@ -10235,7 +10179,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导入与导出记录</source>
-        <translation>匯入與匯出紀錄</translation>
+        <translation>匯入與匯出記錄</translation>
     </message>
     <message>
         <source>输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。</source>
@@ -10681,7 +10625,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已删除，仍保留在历史记录里，可以恢复。</source>
-        <translation>已刪除，仍保留在歷史記錄裡，可以復原。</translation>
+        <translation>已刪除，仍保留在歷史記錄裡，可以恢復。</translation>
     </message>
     <message>
         <source>这条记录是手动新增的。</source>
@@ -10696,7 +10640,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>国服 CN</source>
-        <translation>中國服 CN</translation>
+        <translation>國服 CN</translation>
     </message>
     <message>
         <source>繁中服 TC</source>
@@ -10712,7 +10656,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服</source>
-        <translation>伺服器地區</translation>
+        <translation>區服</translation>
     </message>
     <message>
         <source>未适配区服可协助采证</source>
@@ -10882,7 +10826,7 @@ SHA256：%3</translation>
     <name>ImportRecordsDialog</name>
     <message>
         <source>全选整批可导入</source>
-        <translation>全選整批可匯入</translation>
+        <translation>全選這批可匯入的記錄</translation>
     </message>
     <message>
         <source>上一页</source>
@@ -11122,7 +11066,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>选择导入第 %1 行</source>
-        <translation>選擇匯入第 %1 筆</translation>
+        <translation>選擇匯入第 %1 行</translation>
     </message>
     <message>
         <source>%1. %2</source>
@@ -11316,7 +11260,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>导入的记录会记在各区服的当前角色名下，起始次数也从当前角色扣除。要导入其他角色的记录，请先在总览把它设为当前角色；导入后也可以在历史记录里用「改角色」调整。</source>
-        <translation>匯入的記錄會記在各區服的目前角色名下，起始次數也從目前角色扣除。要匯入其他角色的記錄，請先在總覽把它設為目前角色；匯入後也可以在歷史記錄裡用「改角色」調整。</translation>
+        <translation>匯入的記錄會記在各區服的目前角色名下。若需扣除次數，會從該角色的起始次數中扣除。要匯入其他角色的記錄，請先在總覽把它設為目前角色；匯入後也可以在歷史記錄裡用「改角色」調整。</translation>
     </message>
     <message>
         <source>未包含：照常加在起始次数之上</source>
@@ -11695,7 +11639,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>筛选场次、查看详情和导出记录</source>
-        <translation>篩選場次、查看詳情和匯出紀錄</translation>
+        <translation>篩選場次、查看詳情和匯出記錄</translation>
     </message>
     <message>
         <source>查找心得，生成分享图片</source>
@@ -11827,7 +11771,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>确认表示你已核对这条记录。结果不会被改写，只会取消“待复核”标记，并记入修改记录。要改成“通关”或“离开”，请用“手动修正”填写结果。</source>
-        <translation>確認表示你已核對這筆記錄。結果不會被改寫，只會取消「待複核」標記，並記入修改記錄。要改成「通關」或「離開」，請用「手動修正」填寫結果。</translation>
+        <translation>確認表示你已核對這筆記錄。結果不會被改寫，只會取消「待複核」標記，並記入修改記錄。要改成「通關」或「退出/放棄」，請用「手動修正」填寫結果。</translation>
     </message>
     <message>
         <source>核对并启用</source>
@@ -12509,7 +12453,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>后台服务未连接</source>
-        <translation>後台服務未連線</translation>
+        <translation>背景服務未連線</translation>
     </message>
 </context>
 <context>
@@ -12531,7 +12475,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>后台服务未连接</source>
-        <translation>後台服務未連線</translation>
+        <translation>背景服務未連線</translation>
     </message>
     <message numerus="yes">
         <source>%1 · 尝试 %n 次（%2）</source>
@@ -12961,7 +12905,7 @@ SHA256：%3</translation>
     <name>ReflectionShareCard</name>
     <message>
         <source>%1 条游玩时间未知</source>
-        <translation>%1 筆遊玩時間不明</translation>
+        <translation>%1 筆遊玩時間未知</translation>
     </message>
     <message>
         <source>导随记录</source>
@@ -13103,11 +13047,11 @@ SHA256：%3</translation>
     <name>ReflectionShareEntry</name>
     <message>
         <source>原站记录时间：%1 · 游玩时间未知</source>
-        <translation>原站記錄時間：%1 · 遊玩時間不明</translation>
+        <translation>原網站記錄時間：%1 · 遊玩時間未知</translation>
     </message>
     <message>
         <source>游玩时间未知</source>
-        <translation>遊玩時間不明</translation>
+        <translation>遊玩時間未知</translation>
     </message>
     <message>
         <source>未知副本</source>
@@ -13115,7 +13059,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>时间未知</source>
-        <translation>時間不明</translation>
+        <translation>時間未知</translation>
     </message>
     <message>
         <source>未知职业</source>
@@ -13335,11 +13279,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>自动识别角色已关闭，换角色上线前请在这里选一下。</source>
-        <translation>自動識別角色已關閉，換角色上線前請在這裡選一下。</translation>
+        <translation>自動辨識角色已關閉，換角色上線前請在這裡選一下。</translation>
     </message>
     <message>
         <source>这个区服暂时不能自动识别角色，换角色上线前请在这里选一下。</source>
-        <translation>這個區服暫時不能自動識別角色，換角色上線前請在這裡選一下。</translation>
+        <translation>這個區服暫時不能自動辨識角色，換角色上線前請在這裡選一下。</translation>
     </message>
     <message>
         <source>还差 %1 次</source>
@@ -14081,11 +14025,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>程序未运行时手动补录</source>
-        <translation>程式未執行時手動補錄</translation>
+        <translation>補登程式未執行期間的場次</translation>
     </message>
     <message>
         <source>例如：程序未运行时手动补录；网络中断但实际已通关</source>
-        <translation>例如：程式未執行時手動補錄；網路中斷但實際已通關</translation>
+        <translation>例如：補登程式未執行期間的場次；網路中斷但實際已通關</translation>
     </message>
     <message>
         <source>进本与结束时间都可留空；两者齐全才计算耗时，缺一则不计入平均耗时。</source>
@@ -14101,7 +14045,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>例如：程序未运行时手动补录</source>
-        <translation>例如：程式未執行時手動補錄</translation>
+        <translation>例如：補登程式未執行期間的場次</translation>
     </message>
     <message>
         <source>图片保存在软件安装目录：%1</source>
@@ -14368,9 +14312,9 @@ SHA256：%3</translation>
         <source>优先按游戏程序文件识别区服，其次看安装路径。
 路径也无法判断时可手动选择，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>優先依遊戲執行檔識別區服，其次看安裝路徑。
+        <translation>優先依遊戲執行檔辨識區服，其次看安裝路徑。
 路徑也無法判斷時可手動選擇，儲存後會重新檢查。
-監聽或採集驗證資料期間無法修改。</translation>
+監聽或採證期間無法修改。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这项设置，暂时无法修改。</source>
@@ -14458,11 +14402,11 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>自动识别登录的角色</source>
-        <translation>自動識別登入的角色</translation>
+        <translation>自動辨識登入的角色</translation>
     </message>
     <message>
         <source>默认开启，目前对国服和国际服有效。有多个角色时，登录游戏后软件会认出是哪个角色并自动切换；第一次见到的角色会在总览询问一次。软件不读取角色名，只在本机保存一个无法还原成角色信息的标记。关闭后改为在总览手动切换角色。</source>
-        <translation>預設開啟，目前對國服和國際服有效。有多個角色時，登入遊戲後軟體會認出是哪個角色並自動切換；第一次見到的角色會在總覽詢問一次。軟體不讀取角色名，只在本機儲存一個無法還原成角色資訊的標記。關閉後改為在總覽手動切換角色。</translation>
+        <translation>預設開啟，目前支援國服和國際服。若有多個角色，登入遊戲後軟體會辨識你登入的角色並自動切換。首次辨識到新角色時，軟體會在總覽詢問你一次。軟體不讀取角色名稱，只在本機儲存一個無法還原成角色資訊的標記。關閉後請在總覽手動切換角色。</translation>
     </message>
     <message>
         <source>游戏更新后获取其他玩家的共享校准</source>
@@ -14760,7 +14704,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>管理记录与备份</source>
-        <translation>管理紀錄與備份</translation>
+        <translation>管理記錄與備份</translation>
     </message>
     <message>
         <source>查看版本与界面引导</source>
@@ -15160,7 +15104,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>程序未运行时手动补录</source>
-        <translation>程式未執行時手動補錄</translation>
+        <translation>補登程式未執行期間的場次</translation>
     </message>
     <message>
         <source>永久删除已删除的记录</source>
@@ -15200,7 +15144,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>依据导入来源审计维护历史身份；缺游戏时间保留待补充，不作为采集结果待复核。</source>
-        <translation>依匯入來源的稽核維護歷史身分；缺少遊戲時間時保留為待補充，不作為採集結果待複核。</translation>
+        <translation>依據匯入來源的稽核結果，將歷史記錄標記為匯入。缺少遊戲時間的記錄保留為「待補充」，不會視為「待複核」的採集結果。</translation>
     </message>
 </context>
 <context>
@@ -15257,7 +15201,7 @@ SHA256：%3</translation>
     <name>TrendBars</name>
     <message>
         <source>%1 · %2 次</source>
-        <translation>%1 · %2 次</translation>
+        <translation>%1 · 通關 %2 次</translation>
     </message>
 </context>
 <context>
@@ -15489,7 +15433,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已改回自动选择网卡</source>
-        <translation>已改回自動選擇網卡</translation>
+        <translation>已改回自動選擇網路卡</translation>
     </message>
 </context>
 <context>
@@ -15523,7 +15467,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>无法识别游戏区服，暂时不能自动记录。请在「设置 → 通用」中选择实际区服（国服 / 繁中服 / 国际服），保存后会重新检查。</source>
-        <translation>無法辨識遊戲區服，暫時無法自動記錄。請在「設定 → 一般」中選擇實際區服（中國服 / 繁中服 / 國際服），儲存後會重新檢查。</translation>
+        <translation>無法辨識遊戲區服，暫時無法自動記錄。請在「設定 → 一般」中選擇實際區服（國服 / 繁中服 / 國際服），儲存後會重新檢查。</translation>
     </message>
     <message>
         <source>无法读取游戏版本，暂时不能自动记录。请确认游戏文件完整，再点「重新检测游戏」。</source>
@@ -15844,7 +15788,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>验证停止中（正在排空已接收标记）</source>
-        <translation>驗證停止中（正在排空已接收的標記）</translation>
+        <translation>正在停止驗證（正在處理已收到的剩餘標記）</translation>
     </message>
     <message>
         <source>候选观测中；VERIFIED 解析可独立生成正式记录</source>
@@ -16104,7 +16048,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>区服、版本或校准候选已变化，请重新预览当前摘要。</source>
-        <translation>伺服器地區、版本或校準候選已變更，請重新預覽目前的摘要。</translation>
+        <translation>區服、版本或校準候選已變更，請重新預覽目前的摘要。</translation>
     </message>
     <message>
         <source>当前后台服务尚不支持证据摘要，请更新并重启软件。</source>
@@ -16120,7 +16064,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>尚未确认区服和游戏版本，请先启动并选择游戏窗口。</source>
-        <translation>尚未確認伺服器地區和遊戲版本，請先啟動遊戲並選擇遊戲視窗。</translation>
+        <translation>尚未確認區服和遊戲版本，請先啟動遊戲並選擇遊戲視窗。</translation>
     </message>
     <message>
         <source>当前尚无可用的协议观测，请检查捕获诊断中的监听条件。</source>
@@ -16156,7 +16100,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>采证仍在进行或排空中，请停止并等待保存完成后再预览。</source>
-        <translation>採證仍在進行或排空中，請停止並等待儲存完成後再預覽。</translation>
+        <translation>採證仍在進行或正在處理剩餘資料，請停止採證並等待儲存完成後再預覽。</translation>
     </message>
     <message>
         <source>本次采证未成功完成，请查看采证面板的具体错误后重新采集。</source>
@@ -16176,7 +16120,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>尚未准确识别区服和游戏版本，请确认游戏窗口及区服后重新采证。</source>
-        <translation>尚未準確辨識伺服器地區和遊戲版本，請確認遊戲視窗及伺服器地區後重新採證。</translation>
+        <translation>尚未準確辨識區服和遊戲版本，請確認遊戲視窗及區服後重新採證。</translation>
     </message>
     <message>
         <source>本次采证超过摘要处理上限，请缩短采证范围后重试。</source>
@@ -16330,7 +16274,7 @@ SHA256：%3</translation>
     <name>mr::Formatters</name>
     <message>
         <source>国服</source>
-        <translation>中國服</translation>
+        <translation>國服</translation>
     </message>
     <message>
         <source>繁中服</source>
@@ -16394,7 +16338,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>国服 CN</source>
-        <translation>中國服 CN</translation>
+        <translation>國服 CN</translation>
     </message>
     <message>
         <source>繁中服 TC</source>
@@ -16490,7 +16434,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>坦克</source>
-        <translation>坦克</translation>
+        <translation>防護</translation>
     </message>
     <message>
         <source>治疗</source>
@@ -17204,7 +17148,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>截图预览超过 %1 MiB，请减少本次选择的截图。</source>
-        <translation>螢幕擷取畫面的預覽超過 %1 MiB，請減少這次選取的畫面數量。</translation>
+        <translation>截圖預覽超過 %1 MiB，請減少這次選取的截圖數量。</translation>
     </message>
     <message>
         <source>识别到的记录超过 1000 条，请分批导入。</source>
@@ -17613,7 +17557,7 @@ SHA256：%3</translation>
     <name>mr::ReflectionShareController</name>
     <message>
         <source>导随心得合集_%1_%2条</source>
-        <translation>導隨心得合集_%1_%2條</translation>
+        <translation>導隨心得合集_%1_%2則</translation>
     </message>
     <message>
         <source>时间未知</source>
@@ -18653,7 +18597,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>适用版本有变化，已停止校验安装包，没有启动安装程序。</source>
-        <translation>適用版本有變化，已停止校驗安裝檔，沒有啟動安裝程式。</translation>
+        <translation>適用版本有變化，已停止驗證安裝檔，沒有啟動安裝程式。</translation>
     </message>
     <message>
         <source>后台服务未提供可用的发布页地址，无法打开更新说明。</source>
@@ -18832,7 +18776,7 @@ SHA256：%3</translation>
     <name>CaptureAdapterModel</name>
     <message>
         <source>未命名适配器</source>
-        <translation>未命名網路介面</translation>
+        <translation>未命名的網路卡</translation>
     </message>
     <message>
         <source>%1 · 推荐</source>
@@ -18848,7 +18792,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>已选网卡不可用</source>
-        <translation>已選網卡無法使用</translation>
+        <translation>已選網路卡無法使用</translation>
     </message>
     <message>
         <source>自动选择</source>
@@ -18929,7 +18873,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>没有匹配的副本</source>
-        <translation>找不到相符的副本</translation>
+        <translation>沒有符合的副本</translation>
     </message>
     <message>
         <source>正在读取导随池…</source>
@@ -18965,7 +18909,7 @@ SHA256：%3</translation>
     </message>
     <message>
         <source>允许联网更新导随池吗？开启后会从 GitHub 或 GitCode 的公共数据仓库自动获取各区服名单，不上传游戏版本或记录。</source>
-        <translation>允許連網更新導隨池嗎？開啟後會從 GitHub 或 GitCode 的公開資料庫自動取得各區服清單，不上傳遊戲版本或紀錄。</translation>
+        <translation>允許連網更新導隨池嗎？開啟後會從 GitHub 或 GitCode 的公開資料庫自動取得各區服清單，不上傳遊戲版本或記錄。</translation>
     </message>
     <message>
         <source>仅离线查看。开启后会从 GitHub 或 GitCode 自动获取各区服名单。</source>

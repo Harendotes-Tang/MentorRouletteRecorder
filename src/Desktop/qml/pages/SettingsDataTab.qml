@@ -182,8 +182,9 @@ ColumnLayout {
             description: qsTr("删除记录会先移到「已删除」，可以恢复。默认保留 30 天，到期永久删除记录、心得和备注图片。旧版本中已删除的记录从升级日起算。")
             StyledComboBox {
                 id: retentionMode
+                fitOptions: true
                 objectName: "historyRetentionMode"
-                Layout.preferredWidth: 160
+                Layout.preferredWidth: Math.max(160, implicitWidth)
                 enabled: tab.retentionEditable
                 model: [qsTr("按天自动清理"), qsTr("永不自动清理")]
                 currentIndex: Theme.live(!tab.retentionReady ? -1 : Runtime.app.historyRetentionDays === 0 ? 1 : 0)

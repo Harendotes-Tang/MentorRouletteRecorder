@@ -9,6 +9,8 @@
 
 #include "DesktopTestRunner.h"
 #include "DutyCommunitySceneFixture.h"
+#include "QmlComponentTestSupport.h"
+#include "ReflectionLibraryController.h"
 #include "TestCollectorGuard.h"
 #include "BundledFonts.h"
 #include "EvidenceSubmissionController.h"
@@ -67,14 +69,6 @@ QQuickItem *ancestorNamed(QQuickItem *item, const QString &name)
     return nullptr;
 }
 
-/// The tool tip \a owner carries (AppToolTip is a ToolTip, an object rather than a child item).
-QObject *toolTipOf(const QQuickItem *owner)
-{
-    for (QObject *child : owner->children())
-        if (child->inherits("QQuickToolTip")) return child;
-    return nullptr;
-}
-
 /// Opens the community dialog on a window \a width wide, in \a language.
 QObject *openCommunityAt(Scene &scene, int width, const QString &language)
 {
@@ -98,6 +92,9 @@ class TranslatedLayoutTests : public QObject
     Q_OBJECT
 private Q_SLOTS:
     void initTestCase();
+    void translatedSettingsAndDialogsFit();
+    void translatedPageLabelsFit();
+    void sidebarStatusFitsAfterLanguageSwitch();
     void communityDetailActionsStayInsideThePane_data();
     void communityDetailActionsStayInsideThePane();
     void communityNamesAndExplanationsStayReadable();
@@ -114,6 +111,262 @@ void TranslatedLayoutTests::initTestCase()
 {
     QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()));
     registerSceneQmlTypes();
+}
+
+// A language switch rebuilds the three status rows. At minimum window size the
+// capture label must fit alongside the long network recovery message.
+void TranslatedLayoutTests::sidebarStatusFitsAfterLanguageSwitch()
+{
+    Scene scene;
+    // Keep the recovery state stable across the mock backend's regular status polls.
+    scene.backend.statusOverride = {{"capture", QJsonObject{
+        {"state", "STARTING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 8544},
+        {"npcap_installed", true}, {"profile_status", "UNSUPPORTED_BUILD"},
+        {"calibration", QJsonObject{{"state", "OBSERVING"}}},
+        {"path_recovery", QJsonObject{{"state", "RECOVERING"}}}}}};
+    QVERIFY2(scene.create(QStringLiteral("classic"), false, true), qPrintable(scene.errors));
+    auto *window = scene.mainWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->resize(window->minimumSize());
+    QTRY_COMPARE(window->size(), window->minimumSize());
+    QTRY_VERIFY(scene.app->recording()->recovering());
+
+    const auto fits = [window](const QQuickItem *item) {
+        return item && item->isVisible() && item->width() > 0 && item->height() > 0
+            && !item->property("truncated").toBool()
+            && item->property("contentWidth").toReal() <= item->width() + 0.5
+            && item->property("contentHeight").toReal() <= item->height() + 0.5
+            && QRectF(QPointF(), window->size()).contains(boundsIn(item, window->contentItem()));
+    };
+    const struct { const char *code; const char *label; } languages[] = {
+        {"ja", "キャプチャ"}, {"en", "Capture"}, {"zh-TW", "擷取"}, {"zh-CN", "捕获"}};
+    for (const auto &locale : languages) {
+        const auto language = QString::fromLatin1(locale.code);
+        scene.language.setLanguage(language);
+        QCOMPARE(scene.language.code(), language);
+        QVERIFY(saveEvidence(window, QStringLiteral("sidebar-recovery-%1").arg(language)));
+        auto *feedback = scene.item(QStringLiteral("feedbackEntry"), true);
+        QVERIFY(feedback);
+        auto bottom = boundsIn(feedback, window->contentItem()).bottom();
+        qreal valueLeft = -1;
+        for (const char *icon : {"gamepad-2", "network", "radio"}) {
+            auto *label = scene.item(QStringLiteral("sidebarLabel_") + QLatin1String(icon), true);
+            auto *value = scene.item(QStringLiteral("sidebarValue_") + QLatin1String(icon), true);
+            QVERIFY2(fits(label), qPrintable(language + QLatin1Char(' ') + QLatin1String(icon)));
+            QVERIFY2(fits(value), qPrintable(language + QLatin1Char(' ') + QLatin1String(icon)));
+            const auto keyRect = boundsIn(label, window->contentItem());
+            const auto valueRect = boundsIn(value, window->contentItem());
+            QVERIFY(keyRect.right() < valueRect.left());
+            QVERIFY(qMin(keyRect.top(), valueRect.top()) >= bottom);
+            bottom = qMax(keyRect.bottom(), valueRect.bottom());
+            if (valueLeft >= 0) QCOMPARE(valueRect.left(), valueLeft);
+            valueLeft = valueRect.left();
+        }
+        const auto expectedStatus = language == QLatin1String("en")
+            ? QStringLiteral("Finding a network path automatically") : QCoreApplication::translate("Main", "自动寻找网络路径");
+        QCOMPARE(scene.item(QStringLiteral("sidebarLabel_radio"), true)->property("text").toString(),
+                 QString::fromUtf8(locale.label));
+        QCOMPARE(scene.item(QStringLiteral("sidebarValue_radio"), true)->property("text").toString(), expectedStatus);
+    }
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// Walk the visual tree including rows below the scroll viewport. QObject ownership
+// alone misses delegates, and a wrapped label can overflow without an ellipsis.
+static QString clippedLabel(QQuickItem *item)
+{
+    if (!item || !item->isVisible() || item->opacity() <= 0) return {};
+    // StyledComboBox shortens its value before passing it to the text renderer.
+    if (item->objectName() == QLatin1String("comboValueRoll") && item->width() > 0) {
+        auto *box = item->parentItem();
+        while (box && !box->inherits("QQuickComboBox")) box = box->parentItem();
+        if (box && item->property("text") != box->property("displayText"))
+            return box->property("displayText").toString();
+    }
+    if (item->inherits("QQuickText") && item->width() > 0 && item->height() > 0
+        && (item->property("truncated").toBool()
+            || item->property("contentWidth").toReal() > item->width() + 1
+            || item->property("contentHeight").toReal() > item->height() + 1)) {
+        const QString text = item->property("text").toString().trimmed();
+        if (!text.isEmpty()) return text;
+    }
+    const auto children = item->childItems();
+    for (auto *child : children) {
+        const QString clipped = clippedLabel(child);
+        if (!clipped.isEmpty()) return clipped;
+    }
+    return {};
+}
+
+void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
+{
+    Scene scene;
+    // Include the extra Windows settings action alongside a long installed voice name.
+    const auto voice = QStringLiteral("Microsoft David Desktop (English - United States)");
+    const QVariantMap entry{{"id", voice}, {"label", voice}, {"group", QStringLiteral("local")}};
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("Tts"), QVariantMap{
+        {"available", true}, {"languageVoiceMissing", true}, {"voiceId", voice}, {"voices", QVariantList{entry}}});
+    QVERIFY2(scene.create(QStringLiteral("eorzea"), false, true), qPrintable(scene.errors));
+    // Mirror main.cpp so the five default templates follow each language switch.
+    connect(&scene.language, &mr::LanguageManager::languageChanged, &scene.settings, &mr::AppSettings::ttsChanged);
+    auto *window = scene.mainWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "acknowledgeRecordingWarning"));
+    if (auto *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert")))
+        QMetaObject::invokeMethod(alert, "close");
+    window->resize(1100, 720);
+    scene.app->navigate(5);
+    QTRY_VERIFY(scene.item(QStringLiteral("settingsPage"), true));
+    auto *settings = scene.item(QStringLiteral("settingsPage"), true);
+    auto *wizard = scene.root->findChild<QObject *>(QStringLiteral("editRunDialog"));
+    auto *restore = scene.root->findChild<QObject *>(QStringLiteral("protocolRestoreDialog"));
+    auto *tour = scene.root->findChild<QObject *>(QStringLiteral("pageTour"));
+    QVERIFY(wizard && restore && tour);
+
+    const struct { const char *id; const char *panel; } tabs[] = {
+        {"general", "settingsGeneralTab"}, {"tts", "settingsSpeechTab"}, {"goal", "settingsGoalTab"},
+        {"data", "settingsDataTab"}, {"about", "settingsAboutTab"}};
+    for (const auto &code : {"ja", "en", "zh-TW", "zh-CN"}) {
+        const auto language = QString::fromLatin1(code);
+        scene.language.setLanguage(language);
+        QString clipped;
+        for (const auto &tab : tabs) {
+            QVERIFY(settings->setProperty("currentTab", QString::fromLatin1(tab.id)));
+            const auto panel = QString::fromLatin1(tab.panel);
+            QTRY_VERIFY(scene.item(panel, true) && scene.item(panel, true)->width() > 0);
+            QVERIFY(!window->grabWindow().isNull());
+            if (panel == QLatin1String("settingsSpeechTab")) {
+                QTRY_VERIFY(scene.item(QStringLiteral("openSpeechSettingsButton"), true));
+                auto *combo = scene.item(QStringLiteral("ttsVoiceCombo"), true);
+                QVERIFY(combo);
+                QTRY_COMPARE(combo->property("displayText").toString(), voice);
+                const auto inputs = scene.item(panel, true)->findChildren<QQuickItem *>();
+                const QStringList defaults{scene.settings.templateMatched(), scene.settings.templateEntered(),
+                                           scene.settings.templateCompleted(), scene.settings.templateAborted(),
+                                           scene.settings.templateFinished()};
+                for (const auto &line : defaults) {
+                    QTRY_VERIFY2(std::ranges::any_of(inputs, [&line](const auto *input) {
+                        return input->isVisible() && input->inherits("QQuickTextInput")
+                            && input->property("text").toString() == line
+                            && input->property("contentWidth").toReal() <= input->width()
+                                   - input->property("leftPadding").toReal() - input->property("rightPadding").toReal() + 1;
+                    }), qPrintable(line));
+                }
+                QVERIFY(saveEvidence(window, QStringLiteral("speech-%1").arg(language)));
+            }
+            QTRY_VERIFY2((clipped = clippedLabel(settings)).isEmpty(),
+                         qPrintable(QStringLiteral("%1 / %2: %3").arg(language, panel, clipped)));
+        }
+
+        QVERIFY(QMetaObject::invokeMethod(tour, "choose"));
+        QTRY_VERIFY(tour->property("opened").toBool());
+        QVERIFY(!window->grabWindow().isNull());
+        auto *panel = scene.item(QStringLiteral("tourPanel"), true);
+        QVERIFY(panel);
+        QVERIFY(window->contentItem()->boundingRect().contains(boundsIn(panel, window->contentItem())));
+        for (int page : {0, 1, 7, 2, 3, 4, 5}) {
+            auto *row = scene.item(QStringLiteral("tourPage_%1").arg(page), true);
+            QVERIFY(row);
+            QVERIFY2(panel->boundingRect().contains(boundsIn(row, panel)), qPrintable(language + row->objectName()));
+        }
+        QVERIFY2((clipped = clippedLabel(panel)).isEmpty(), qPrintable(clipped));
+        QVERIFY(QMetaObject::invokeMethod(tour, "close"));
+        QTRY_VERIFY(!tour->property("visible").toBool());
+
+        for (auto *dialog : {wizard, restore}) {
+            QVERIFY(QMetaObject::invokeMethod(dialog, dialog == wizard ? "openForCreate" : "open"));
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            auto *body = dialog->property("contentItem").value<QQuickItem *>();
+            QVERIFY(body && body->parentItem());
+            for (int step = 1; step <= (dialog == wizard ? 3 : 1); ++step) {
+                if (dialog == wizard) {
+                    QVERIFY(wizard->setProperty("currentStep", step));
+                    QTRY_VERIFY(scene.item(QStringLiteral("wizardStep%1").arg(step), true));
+                }
+                QVERIFY(!window->grabWindow().isNull());
+                QTRY_VERIFY2((clipped = clippedLabel(body->parentItem())).isEmpty(),
+                             qPrintable(QStringLiteral("%1 / %2: %3").arg(language, dialog->objectName(), clipped)));
+            }
+            QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+        }
+
+        QVERIFY(scene.showFloating());
+        scene.floating()->resize(240, 700);
+        QVERIFY(scene.floating()->setProperty("customizing", true));
+        QTRY_VERIFY(scene.item(QStringLiteral("floatingCustomizationDone"), true));
+        QVERIFY(!scene.floating()->grabWindow().isNull());
+        QTRY_VERIFY2((clipped = clippedLabel(scene.floating()->contentItem())).isEmpty(), qPrintable(language + clipped));
+        scene.floating()->setProperty("customizing", false);
+        scene.overlay()->hide();
+    }
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void TranslatedLayoutTests::translatedPageLabelsFit()
+{
+    Scene scene;
+    auto *library = new mr::ReflectionLibraryController(&scene.backend, &scene.backend);
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("Reflections"), library);
+    QVERIFY2(scene.create(QStringLiteral("eorzea"), false, true), qPrintable(scene.errors));
+    library->setActive(true);
+    auto *window = scene.mainWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    if (auto *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert")))
+        QMetaObject::invokeMethod(alert, "close");
+
+    // Wait for actual data on each page before measuring the translated rows.
+    const struct { int page; const char *anchor; } pages[] = {
+        {0, "dashboardCurrentRunCard"}, {1, "historyCell_result"}, {7, "reflectionLibraryFullText"},
+        {2, "dungeonAttemptRow0"}, {3, "jobsTableRow0"}};
+    for (const auto &code : {"ja", "en", "zh-TW", "zh-CN"}) {
+        scene.language.setLanguage(QString::fromLatin1(code));
+        for (const int width : {1100, 1600}) {
+            window->resize(width, width == 1100 ? 720 : 900);
+            QTRY_COMPARE(window->width(), width);
+            for (const auto &page : pages) {
+                scene.app->navigate(page.page);
+                const auto anchor = QString::fromLatin1(page.anchor);
+                QTRY_VERIFY(scene.item(anchor, true) && scene.item(anchor, true)->width() > 0);
+                if (page.page == 1 && width == 1100) {
+                    auto *scroll = scene.item(QStringLiteral("historyScroll"), true);
+                    QVERIFY(scroll);
+                    QTRY_COMPARE(scroll->property("contentWidth").toReal(), scroll->width());
+                    scene.app->historyColumns()->setWidth(QStringLiteral("marks"), 60);
+                    const auto marks = QStringLiteral("historyCell_marks");
+                    QTRY_VERIFY(scene.item(marks, true) && scene.item(marks, true)->width() == 60);
+                    QTRY_VERIFY(visibleText(window->contentItem(), QCoreApplication::translate("HistoryRunCells", "有笔记")));
+                }
+                if (page.page == 7) {
+                    QVERIFY(scene.item(QStringLiteral("reflectionSearchField"), true));
+                    if (width == 1100)
+                        QVERIFY(saveEvidence(window, QStringLiteral("notes-wrap-%1").arg(QString::fromLatin1(code))));
+                }
+                if (page.page == 2) {
+                    const auto pieName = QStringLiteral("dungeonSpecialPie");
+                    // Exercise the focused caption without depending on native window activation.
+                    QTest::mouseMove(window, QPoint(1, 1));
+                    QTRY_VERIFY([&] {
+                        auto *chart = scene.item(pieName, true);
+                        auto *donut = mrtest::findShownVisualItem(chart, QStringLiteral("completionPieDonut"));
+                        auto *row = mrtest::findShownVisualItem(chart, QStringLiteral("shareDonutRow0"));
+                        if (!donut || !row || !donut->setProperty("focusKey", row->property("key"))) return false;
+                        auto *caption = mrtest::findShownVisualItem(chart, QStringLiteral("shareDonutCaption"));
+                        auto *label = mrtest::findShownVisualItem(chart, QStringLiteral("shareDonutLabel0"));
+                        return caption && label && !label->property("text").toString().isEmpty()
+                            && caption->property("text") == label->property("text");
+                    }());
+                }
+                QVERIFY(!window->grabWindow().isNull());
+                QString clipped;
+                QTRY_VERIFY2((clipped = clippedLabel(window->contentItem())).isEmpty(), qPrintable(QStringLiteral("%1 / %2 / %3: %4")
+                    .arg(QString::fromLatin1(code)).arg(width).arg(anchor, clipped)));
+                if (page.page == 1 && width == 1100)
+                    scene.app->historyColumns()->reset();
+            }
+        }
+    }
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 void TranslatedLayoutTests::communityDetailActionsStayInsideThePane_data()
@@ -176,11 +429,42 @@ void TranslatedLayoutTests::communityDetailActionsStayInsideThePane()
     const QStringList confirming{QStringLiteral("dutyCommunityConfirmDelete"), QStringLiteral("dutyCommunityCopy")};
     QTRY_VERIFY2(outside(scene, detail, confirming).isEmpty(), qPrintable(outside(scene, detail, confirming).join(u'\n')));
     dialog->setProperty("confirmingDelete", false);
+
+    // Several translated filter summaries can fill more than one line.
+    auto *filter = scene.item(QStringLiteral("dutyCommunityTypeFilter"), true);
+    QVERIFY(filter && filter->parentItem());
+    const auto *flow = filter->parentItem();
+    const qreal initialHeight = flow->height();
+    const auto selectFilter = [dialog](const QString &key, const QVariantList &values) {
+        return QMetaObject::invokeMethod(dialog, "setFilter", Q_ARG(QVariant, key), Q_ARG(QVariant, values));
+    };
+    QVERIFY(selectFilter(QStringLiteral("type"), {QStringLiteral("macro"), QStringLiteral("reminder")}));
+    QVERIFY(selectFilter(QStringLiteral("region"), {QStringLiteral("GLOBAL"), QStringLiteral("TC")}));
+    QVERIFY(selectFilter(QStringLiteral("language"), {QStringLiteral("zh-Hant"), QStringLiteral("en")}));
+    const QStringList filters{QStringLiteral("dutyCommunitySearch"), QStringLiteral("dutyCommunityTypeFilter"),
+                              QStringLiteral("dutyCommunityJobFilter"), QStringLiteral("dutyCommunityRegionFilter"),
+                              QStringLiteral("dutyCommunityLanguageFilter"), QStringLiteral("dutyCommunityResetFilters")};
+    QTRY_VERIFY2(outside(scene, flow, filters).isEmpty(), qPrintable(outside(scene, flow, filters).join(u'\n')));
+    auto *frame = dialog->property("contentItem").value<QQuickItem *>();
+    QVERIFY(frame);
+    const QStringList commands{QStringLiteral("dutyCommunityImportMenu"), QStringLiteral("dutyCommunityNewMenu")};
+    QTRY_VERIFY2(outside(scene, frame, commands).isEmpty(), qPrintable(outside(scene, frame, commands).join(u'\n')));
+    QTRY_VERIFY(boundsIn(flow, frame).right() <= boundsIn(scene.item(commands.first(), true), frame).left());
+    auto *choices = filter->property("menu").value<QObject *>();
+    QVERIFY(choices && QMetaObject::invokeMethod(choices, "open"));
+    QTRY_VERIFY(choices->property("opened").toBool());
+    auto *choiceContent = choices->property("contentItem").value<QQuickItem *>();
+    QVERIFY(choiceContent);
+    QTRY_VERIFY(scene.item(QStringLiteral("multiFilterOption_macro"), true));
+    QString clipped;
+    QTRY_VERIFY2((clipped = clippedLabel(choiceContent)).isEmpty(), qPrintable(clipped));
+    QVERIFY(QMetaObject::invokeMethod(choices, "close"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "resetFilters"));
+    QTRY_COMPARE(flow->height(), initialHeight);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
-// A duty name the rail has to cut short is shown whole on hover, and the 插入 menu's
-// explanations wrap instead of ending in "…".
+// Even long duty names should be readable directly in the rail, as should the insert menu's explanations.
 void TranslatedLayoutTests::communityNamesAndExplanationsStayReadable()
 {
     Scene scene;
@@ -198,33 +482,15 @@ void TranslatedLayoutTests::communityNamesAndExplanationsStayReadable()
         return qmlMap(qmlMap(saved).value(QStringLiteral("content"))).value(QStringLiteral("content_id")).toInt() == 38;
     }));
 
-    // The rail rebuilds its rows whenever its entries change, so each attempt finds the row anew
-    // and moves the pointer onto it (Qt drops a move to where the pointer already is).
-    QPointer<QQuickItem> name;
-    QPointer<QObject> tip;
-    bool nudge = false;
-    QString why;
-    const auto tipShowsTheWholeName = [&] {
-        name = visibleText(scene.mainWindow()->contentItem(), longName);
-        why = !name ? QStringLiteral("no name") : QStringLiteral("not truncated");
-        if (!name || !name->property("truncated").toBool()) return false;
-        QQuickItem *scope = ancestorNamed(name, QStringLiteral("dutyCommunityScope"));
-        tip = scope ? toolTipOf(scope) : nullptr;
-        why = QStringLiteral("no tip");
-        if (!tip) return false;
-        why = QStringLiteral("hidden, hovered %1, hover enabled %2, tip text '%3'").arg(scope->property("hovered").toBool())
-                  .arg(scope->property("hoverEnabled").toBool()).arg(tip->property("text").toString());
-        if (!tip->property("visible").toBool()) {
-            nudge = !nudge;
-            QTest::mouseMove(scene.mainWindow(), scope->mapToScene(QPointF((scope->width() / 2) + (nudge ? 1 : 0),
-                                                                           scope->height() / 2)).toPoint());
-            return false;
-        }
-        return tip->property("text").toString() == longName;
-    };
-    QTRY_VERIFY2(tipShowsTheWholeName(), qPrintable(why));
-    QCOMPARE(name->objectName(), QStringLiteral("dutyCommunityScopeName"));
-    QTest::mouseMove(scene.mainWindow(), QPoint(5, 5));
+    // The rail rebuilds its delegates when the new entry arrives.
+    QTRY_VERIFY([&] {
+        auto *name = visibleText(scene.mainWindow()->contentItem(), longName);
+        auto *scope = ancestorNamed(name, QStringLiteral("dutyCommunityScope"));
+        return scope && name->width() > 0 && !name->property("truncated").toBool()
+            && name->property("contentWidth").toReal() <= name->width() + 1
+            && name->property("contentHeight").toReal() <= name->height() + 1
+            && boundsIn(name, scope).bottom() <= scope->height() + 1;
+    }());
 
     QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")), Q_ARG(QVariant, QVariant())));
     QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorInsert")));
@@ -327,7 +593,7 @@ void TranslatedLayoutTests::overviewAchievementCardStaysCompact()
     if (language == QLatin1String("en")) {
         QCOMPARE(title->property("text").toString(), QStringLiteral("China (CN) · Achievement goal 2000"));
         QCOMPARE(body->property("text").toString(),
-                 QStringLiteral("Its 1 record counts toward no character yet. Once you choose, they move to that character automatically."));
+                 QStringLiteral("1 record doesn't count toward progress yet. Choose a character for automatic assignment."));
         QVERIFY2(unassigned->property("text").toString().startsWith(
                      QStringLiteral("1 more record belongs to no character and counts toward nobody's progress.")),
                  qPrintable(unassigned->property("text").toString()));
@@ -365,7 +631,7 @@ void TranslatedLayoutTests::captureToolNamesWrap()
         QTRY_VERIFY2(label->height() + 0.5 >= label->property("contentHeight").toReal(), row);
     }
     auto *help = scene.item(QStringLiteral("templateObservationGuideRowLabel"), true);
-    QCOMPARE(help->property("text").toString(), QStringLiteral("Help support other server regions"));
+    QCOMPARE(help->property("text").toString(), QStringLiteral("Help support other regions"));
     QVERIFY(saveEvidence(scene.mainWindow(), QStringLiteral("capture-tools-en")));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
@@ -393,7 +659,7 @@ void TranslatedLayoutTests::countsReadInTheirNumber_data()
     row("en one elsewhere", "en", "DutyCommunityList", elsewhere, 1, "1 more is for another region or language");
     row("en elsewhere", "en", "DutyCommunityList", elsewhere, 3, "3 more are for other regions or languages");
     row("en one waiting", "en", "CharacterIdentityPrompt", "另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。", 1,
-        "1 more character is waiting and is asked about after this one.");
+        "You'll be asked about 1 more character after this one.");
     // Records are 筆 throughout 繁體中文.
     row("zh-TW records", "zh-TW", "DashboardPage", records, 95, "95 筆");
     row("ja records", "ja", "DashboardPage", records, 1, "1 件");

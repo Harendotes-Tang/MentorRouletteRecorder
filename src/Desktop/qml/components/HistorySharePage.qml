@@ -23,12 +23,7 @@ Rectangle {
 
     readonly property var layout: host.columnLayout
     readonly property int margin: 24
-    readonly property real tableWidth: {
-        let right = 0
-        for (const key of sheet.layout.keys)
-            right = Math.max(right, sheet.layout[key].x + sheet.layout[key].width)
-        return right
-    }
+    readonly property real tableWidth: sheet.layout.usedWidth
 
     width: Math.ceil(tableWidth) + margin * 2
     height: body.height + margin * 2
@@ -62,7 +57,7 @@ Rectangle {
 
         Item {
             width: parent.width
-            height: 32
+            height: sheet.host.headerHeight
             Repeater {
                 model: sheet.layout.keys
                 HistoryCell {
@@ -83,7 +78,7 @@ Rectangle {
                         font.pixelSize: Theme.fs(12)
                         font.weight: Theme.eorzea ? Font.Bold : Font.Normal
                         font.letterSpacing: Theme.eorzea ? 0.7 : 0
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -107,7 +102,6 @@ Rectangle {
 
                     HistoryRunCells {
                         width: parent.width
-                        height: sheet.host.rowHeight
                         run: record.run
                         layout: sheet.layout
                         host: sheet.host

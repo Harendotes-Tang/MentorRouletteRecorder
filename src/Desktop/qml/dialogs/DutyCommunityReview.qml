@@ -336,8 +336,7 @@ MotionDialog {
                                 Layout.fillWidth: true
                                 text: item.text
                                 textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                ElideTip {}
+                                wrapMode: Text.Wrap
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(13)
                             }
@@ -346,8 +345,7 @@ MotionDialog {
                                 Layout.fillWidth: true
                                 text: pane.store.dutyLabel(item.modelData)
                                 textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                ElideTip {}
+                                wrapMode: Text.Wrap
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
                             }
@@ -386,8 +384,7 @@ MotionDialog {
                     renderType: Theme.bodyRenderType
                     text: pane.store.entryName(pane.current)
                     textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    ElideTip {}
+                    wrapMode: Text.Wrap
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(16)
                     font.bold: true

@@ -307,7 +307,7 @@ ColumnLayout {
         spacing: 4
         Caption {
             Layout.fillWidth: true
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: qsTr("原来写的是「%1」").arg(byHand.value)
         }
@@ -544,6 +544,20 @@ ColumnLayout {
                         model: []
                         keepsRowAcrossLanguages: false
                         displayText: editor.dutyText
+                        Layout.minimumWidth: 0
+                        Layout.minimumHeight: Math.max(32, dutySelection.contentHeight + 8)
+                        contentItem: Text {
+                            id: dutySelection
+                            renderType: Theme.bodyRenderType
+                            text: dutyBox.displayText
+                            textFormat: Text.PlainText
+                            leftPadding: 10
+                            rightPadding: 24
+                            verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: Theme.fs(13)
+                            color: Theme.textPrimary
+                            wrapMode: Text.Wrap
+                        }
 
                         popup: Popup {
                             id: dutyPanel
@@ -659,7 +673,9 @@ ColumnLayout {
                                                 id: dutyRow
                                                 objectName: "dutyCommunityEditorDutyRow"
                                                 width: parent.width
-                                                height: 32
+                                                topPadding: 4
+                                                bottomPadding: 4
+                                                height: Math.max(32, contentItem.implicitHeight + topPadding + bottomPadding)
                                                 highlighted: dutyEntry.modelData.value === editor.dutyId
                                                 background: Rectangle {
                                                     radius: Theme.radiusXs
@@ -672,8 +688,7 @@ ColumnLayout {
                                                     color: Theme.textPrimary
                                                     font.pixelSize: Theme.fs(13)
                                                     verticalAlignment: Text.AlignVCenter
-                                                    elide: Text.ElideRight
-                                                    ElideTip {}
+                                                    wrapMode: Text.Wrap
                                                 }
                                                 onClicked: dutyBox.choose(dutyEntry.modelData.value)
                                             }
@@ -1017,8 +1032,7 @@ ColumnLayout {
             visible: editor.refusal === ""
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignRight
-            elide: Text.ElideRight
-            ElideTip {}
+            wrapMode: Text.Wrap
             text: qsTr("只保存在这台电脑上，投稿之后才会公开")
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

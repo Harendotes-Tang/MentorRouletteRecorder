@@ -194,7 +194,7 @@ Window {
             objectName: "floatingHeader"
             visible: !floating.locked
             Layout.fillWidth: true
-            Layout.preferredHeight: 30
+            Layout.preferredHeight: Math.max(30, floatTitle.implicitHeight + 4)
 
             MouseArea {
                 anchors.fill: parent
@@ -225,10 +225,10 @@ Window {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.leftMargin: 2
+                    id: floatTitle
                     text: qsTr("导随统计")
                     color: Theme.textSecondary
-                    elide: Text.ElideRight
-                    ElideTip { floating: true }
+                    wrapMode: Text.Wrap
                     font.pixelSize: Theme.fs(11.5)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.4
@@ -407,9 +407,9 @@ Window {
         visible: failed && warningTimer.running
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: floating.mini ? 4 : 34
+        anchors.topMargin: floating.mini ? 4 : header.height + 4
         width: Math.min(parent.width - (floating.mini ? 112 : 20), captureWarning.implicitWidth + 20)
-        height: 24
+        height: Math.max(24, captureWarning.implicitHeight + 6)
         radius: Theme.radiusM
         color: Theme.surfaceRaised
         border.color: Theme.orangeText
@@ -420,8 +420,7 @@ Window {
             horizontalAlignment: Text.AlignHCenter
             color: Theme.orangeText
             font.pixelSize: Theme.fs(12)
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: 9
+            wrapMode: Text.Wrap
             text: qsTr("浮窗录屏设置失败")
         }
     }

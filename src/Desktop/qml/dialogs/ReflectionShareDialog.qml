@@ -365,23 +365,28 @@ MotionDialog {
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.Wrap
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
             visible: dialog.batch
-            spacing: 8
+            columns: width >= orderLabel.implicitWidth + orderMode.Layout.preferredWidth
+                + outputLabel.implicitWidth + outputMode.implicitWidth + 3 * columnSpacing ? 4 : 2
+            columnSpacing: 8
+            rowSpacing: 6
             // Before 输出方式 so Tab from the output mode still lands on 显示游戏 ID.
-            Text { text: qsTr("排列顺序"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
+            Text { id: orderLabel; text: qsTr("排列顺序"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
             StyledComboBox {
                 id: orderMode
+                fitOptions: true
                 objectName: "reflectionImageOrder"
-                Layout.preferredWidth: 120
+                Layout.preferredWidth: Math.max(120, implicitWidth)
                 model: [qsTr("最新在前"), qsTr("最早在前"), qsTr("手动排序")]
                 enabled: !dialog.busy && dialog.dragFrom < 0
                 onActivated: dialog.slideOrder(function() { dialog.reorder() })
             }
-            Text { text: qsTr("输出方式"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
+            Text { id: outputLabel; text: qsTr("输出方式"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
             StyledComboBox {
                 id: outputMode
+                fitOptions: true
                 objectName: "reflectionImageOutputMode"
                 Layout.fillWidth: true
                 model: [qsTr("逐条 PNG（每条一张，选择文件夹）"), qsTr("合成长图（按预览顺序保存一张）")]

@@ -330,7 +330,8 @@ void HistoryPageTests::historyPagerStaysInsideTheWindow()
     auto *jump = mrtest::findVisualItem(window->contentItem(), QStringLiteral("historyPageJump"));
     QVERIFY(jump);
     auto *pager = jump->parentItem();
-    QVERIFY(pager);
+    auto *scroll = mrtest::findVisualItem(page, QStringLiteral("historyScroll"));
+    QVERIFY(pager && scroll);
     const auto *runs = fixture.controller.runs();
     for (const int reserved : {0, 64}) {
         page->setProperty("reservedBottom", reserved);
@@ -338,14 +339,17 @@ void HistoryPageTests::historyPagerStaysInsideTheWindow()
             window->setHeight(height);
             QTRY_COMPARE_WITH_TIMEOUT(runs->pageSize(), page->property("rowsThatFit").toInt(), 3000);
             QTRY_VERIFY_WITH_TIMEOUT(!runs->isLoading() && runs->rowCount() == runs->pageSize(), 3000);
-            if (runs->pageSize() == page->property("minimumRowsPerPage").toInt())
-                continue; // Too short to fit even the minimum: the page scrolls by design.
             window->contentItem()->polish();
             QTest::qWait(30);
+            // A minimum-size page may scroll. Even then, the recording
+            // notice must not cover the pager at the end of the scroll.
+            if (runs->pageSize() == page->property("minimumRowsPerPage").toInt())
+                scroll->setProperty("contentY", qMax(0.0, scroll->property("contentHeight").toReal() - scroll->height()));
             const qreal bottom = pager->mapToItem(page, QPointF(0, pager->height())).y();
             QVERIFY2(bottom <= page->height() - reserved + 0.5,
                      qPrintable(QStringLiteral("%1 px window, %2 reserved: pager ends at %3 of %4")
                                     .arg(height).arg(reserved).arg(bottom).arg(page->height())));
+            scroll->setProperty("contentY", 0);
         }
     }
     auto *action = mrtest::findShownVisualItem(window->contentItem(), QStringLiteral("historyOpen_pager-1-0"));
