@@ -4863,6 +4863,11 @@ SHA256：%3</translation>
         <translation>配對時間不能晚於進入副本的時間。</translation>
     </message>
     <message>
+        <source>进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。</source>
+        <comment>mutation.cancellation_with_entry</comment>
+        <translation>若結果為「進本前取消」，請清空進本時間並將進入方式設為「不清楚」，或變更結果。</translation>
+    </message>
+    <message>
         <source>未做任何修改，不会写入修订记录。</source>
         <comment>mutation.no_changes</comment>
         <translation>未做任何修改，不會寫入修訂記錄。</translation>
@@ -14008,8 +14013,8 @@ SHA256：%3</translation>
         <translation>結束日期</translation>
     </message>
     <message>
-        <source>进本前取消：进本与结束时间可留空。</source>
-        <translation>進本前取消：進本與結束時間可留空。</translation>
+        <source>进本前取消时，请留空进本时间，并在第 1 步将进入方式设为“不清楚”。结束时间可留空。</source>
+        <translation>進本前取消時，請留空進本時間，並在第 1 步將進入方式設為「不清楚」。結束時間可留空。</translation>
     </message>
     <message>
         <source>跨天？</source>

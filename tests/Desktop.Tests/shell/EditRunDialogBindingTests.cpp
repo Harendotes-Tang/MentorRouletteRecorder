@@ -143,8 +143,10 @@ private Q_SLOTS:
         fixture.dialog()->setProperty("noteText", QString::fromUtf8("乙的备注"));
 
         // 甲的失败此刻才到：乙的表单还没提交，这条提示不属于它。
-        fixture.dialog()->setProperty("externalErrorText",
-                                      QString::fromUtf8("匹配时间不能晚于进入副本的时间。"));
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "rejectSubmission",
+                Q_ARG(QVariant, "run-a"), Q_ARG(QVariant, "ERR_TIME_ORDER"),
+                Q_ARG(QVariant, QStringLiteral("匹配时间不能晚于进入副本的时间。")),
+                Q_ARG(QVariant, false), Q_ARG(QVariant, false)));
         QVERIFY(fixture.dialog()->property("errorText").toString().isEmpty());
         QVERIFY(fixture.dialog()->property("visible").toBool());
 
@@ -681,8 +683,10 @@ private Q_SLOTS:
         QVERIFY(fixture.goToStep(1));
         // The shell hands the text over as a player reads it (AppController::errorText):
         // the Collector's sentence, without its code.
-        fixture.dialog()->setProperty("externalErrorText",
-                                      QString::fromUtf8("匹配时间不能晚于进入副本的时间。"));
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "rejectSubmission",
+                Q_ARG(QVariant, ""), Q_ARG(QVariant, "ERR_TIME_ORDER"),
+                Q_ARG(QVariant, QStringLiteral("匹配时间不能晚于进入副本的时间。")),
+                Q_ARG(QVariant, false), Q_ARG(QVariant, false)));
         QCOMPARE(fixture.step(), 3);
         QVERIFY(!fixture.dialog()->property("submitting").toBool());
         QCOMPARE(fixture.dialog()->property("errorText").toString(),

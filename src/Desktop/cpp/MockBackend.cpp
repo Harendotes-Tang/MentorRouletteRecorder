@@ -458,6 +458,9 @@ const char *finalValueRefusal(const QJsonObject &run, QString *code)
     // Without an entry time the two rules above never meet (D1-3, audit 2026-11-03).
     if (matched.isValid() && ended.isValid() && matched > ended)
         return refuse("ERR_TIME_ORDER", "mutation.matched_after_ended");
+    if (run.value(QStringLiteral("result")).toString() == QLatin1String("CANCELLED_BEFORE_ENTRY")
+        && (entered.isValid() || run.value(QStringLiteral("joined_in_progress")).isBool()))
+        return refuse("ERR_BAD_REQUEST", "mutation.cancellation_with_entry");
     // A run may have no recalled endpoints, whatever its result and source (76095f0,
     // docs/manual-correction.md §7): the duration then stays unknown.
     const QJsonValue duration = run.value(QStringLiteral("duration_ms"));
@@ -2841,14 +2844,15 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
     const QString storedSource = stored.text(QStringLiteral("source_recorded_at"), 200);
     const QString sourceRecorded = row.contains(QStringLiteral("source_recorded_at"))
         ? read.text(QStringLiteral("source_recorded_at"), 200) : storedSource;
-    const bool clearedSource = row.contains(QStringLiteral("source_recorded_at")) && sourceRecorded.isEmpty()
-        && (!row.value(QStringLiteral("import_metadata")).isObject() || !storedSource.isEmpty());
+    const bool clearedSource = sourceRecorded.isEmpty() && !storedSource.isEmpty();
     const QString storedUtc = stored.text(QStringLiteral("source_recorded_at_utc"), 100);
     QString sourceUtcText;
     if (!clearedSource) {
         sourceUtcText = row.contains(QStringLiteral("source_recorded_at_utc"))
             ? read.text(QStringLiteral("source_recorded_at_utc"), 100) : storedUtc;
     }
+    const QString confirmationKey = QStringLiteral("mentor_confirmed");
+    const QJsonValue mentorConfirmed = row.contains(confirmationKey) ? read.flag(confirmationKey) : stored.flag(confirmationKey);
     if (stored.failed())
         read.refuse(stored.key(), stored.args());
     ImportRowReader provenance(QJsonObject{{QStringLiteral("source_recorded_at"), sourceRecorded},
@@ -2940,7 +2944,10 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
     if (!moodText.isEmpty() && !moods.contains(moodText))
         read.refuse("import.row.mood_invalid");
     const QString mood = moodText.isEmpty() ? QStringLiteral("unknown") : moodText;
-    const QJsonValue mentorConfirmed = read.flag(QStringLiteral("mentor_confirmed"));
+    if (mentorConfirmed.isBool())
+        out.compared.insert(confirmationKey);
+    else
+        out.compared.remove(confirmationKey);
     const QJsonValue contributes = read.flag(QStringLiteral("contributes_to_goal"));
     const QJsonValue softDeleted = read.flag(QStringLiteral("soft_deleted"));
     const QJsonValue joined = read.entryMode();
@@ -2974,6 +2981,10 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
     }
     if (enteredAt.isValid() && endedAt.isValid() && enteredAt > endedAt) {
         appendSentence(out.errors, out.errorRefs, "mutation.entered_after_ended");
+        return out;
+    }
+    if (result == QLatin1String("CANCELLED_BEFORE_ENTRY") && (enteredAt.isValid() || joined.isBool())) {
+        appendSentence(out.errors, out.errorRefs, "mutation.cancellation_with_entry");
         return out;
     }
     QJsonValue durationMs = none;
@@ -3082,6 +3093,11 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
         if (out.run.contains(field))
             out.candidate.insert(field, out.run.value(field));
     }
+    if (!mentorConfirmed.isBool() && out.candidate.contains(QStringLiteral("import_metadata"))) {
+        auto editable = out.candidate.value(QStringLiteral("import_metadata")).toObject();
+        editable.remove(confirmationKey);
+        out.candidate.insert(QStringLiteral("import_metadata"), editable);
+    }
     out.candidate.insert(QStringLiteral("run_id"), out.stable ? QJsonValue(runId) : none);
     if (!sourceRecorded.isEmpty())
         out.candidate.insert(QStringLiteral("source_recorded_at"), sourceRecorded);
@@ -3094,6 +3110,27 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
             out.candidate.insert(QStringLiteral("reflection_mood"), mood);
     }
     return out;
+}
+
+// Confirmation is compared on a match but is not part of the historical fingerprint.
+bool sameMentorConfirmation(const QJsonObject &run, const QJsonObject &local, const QSet<QString> &compared)
+{
+    const QString key = QStringLiteral("mentor_confirmed");
+    if (!compared.contains(key))
+        return true;
+    const auto stored = local.value(QStringLiteral("import_metadata")).toObject().value(key);
+    return !stored.isBool() || run.value(QStringLiteral("import_metadata")).toObject().value(key) == stored;
+}
+
+bool sameProvidedFacts(const QJsonObject &run, const QJsonObject &local, const QSet<QString> &compared)
+{
+    if (!sameMentorConfirmation(run, local, compared))
+        return false;
+    const QJsonObject incoming = importFacts(run);
+    const QJsonObject existing = importFacts(local);
+    return std::ranges::all_of(compared, [&](const QString &field) {
+        return !incoming.contains(field) || incoming.value(field) == existing.value(field);
+    });
 }
 
 /// RunImportService.Classify against \a library: the same run id (a duplicate when every
@@ -3109,23 +3146,29 @@ std::pair<QString, QJsonValue> classifyImportRun(const QJsonObject &run, bool st
 {
     const QJsonValue none(QJsonValue::Null);
     const QString runId = run.value(QStringLiteral("run_id")).toString();
-    if (stable) {
+    const auto findRun = [&library](const QString &id) {
         for (const auto &value : library) {
-            const QJsonObject local = value.toObject();
-            if (local.value(QStringLiteral("run_id")).toString() != runId)
-                continue;
-            const QJsonObject incoming = importFacts(run);
-            const QJsonObject existing = importFacts(local);
-            bool same = true;
-            for (const QString &field : compared)
-                same = same && (!incoming.contains(field) || incoming.value(field) == existing.value(field));
+            QJsonObject local = value.toObject();
+            if (local.value(QStringLiteral("run_id")).toString() == id)
+                return local;
+        }
+        return QJsonObject{};
+    };
+    if (stable) {
+        const auto local = findRun(runId);
+        if (!local.isEmpty()) {
+            const bool same = sameProvidedFacts(run, local, compared);
             return {same ? QStringLiteral("duplicate") : QStringLiteral("conflict"), runId};
         }
     }
-    if (fingerprints.contains(fingerprint))
-        return {QStringLiteral("duplicate"), fingerprints.value(fingerprint)};
-    if (!prePreferredFingerprint.isEmpty() && fingerprints.contains(prePreferredFingerprint))
-        return {QStringLiteral("duplicate"), fingerprints.value(prePreferredFingerprint)};
+    QString exact = fingerprints.value(fingerprint);
+    if (exact.isEmpty() && !prePreferredFingerprint.isEmpty())
+        exact = fingerprints.value(prePreferredFingerprint);
+    if (!exact.isEmpty()) {
+        const bool same = !compared.contains(QStringLiteral("mentor_confirmed"))
+            || sameMentorConfirmation(run, findRun(exact), compared);
+        return {same ? QStringLiteral("duplicate") : QStringLiteral("conflict"), exact};
+    }
 
     const QDateTime entered = fromIso(run.value(QStringLiteral("entered_at_utc")));
     const QJsonObject metadata = run.value(QStringLiteral("import_metadata")).toObject();
@@ -3364,7 +3407,7 @@ QJsonObject MockBackend::previewRunImport(const QJsonObject &payload, QString *e
                               {QStringLiteral("conflict"), 0}, {QStringLiteral("possible_duplicate"), 0},
                               {QStringLiteral("invalid"), 0}, {QStringLiteral("incomplete"), 0}};
     QHash<QString, QJsonObject> seenIds;
-    QHash<QString, QString> seenFingerprints;
+    QHash<QString, QJsonObject> seenFingerprints;
     QHash<QString, QString> seenTwins; // RunImportService.TwinKey -> run_id of the first copy
     for (int i = 0; i < rows.size(); ++i) {
         const int rowNumber = i + 1;
@@ -3375,7 +3418,8 @@ QJsonObject MockBackend::previewRunImport(const QJsonObject &payload, QString *e
             QJsonObject row = rows.at(i).toObject();
             const auto absent = [&row](const char *key) {
                 const QJsonValue value = row.value(QLatin1String(key));
-                return value.isUndefined() || value.isNull();
+                return value.isUndefined() || value.isNull()
+                    || (value.isString() && value.toString().trimmed().isEmpty());
             };
             if (absent("run_id") && absent("source_key")) {
                 const QString own = sha256Hex(canonicalImportValues(row));
@@ -3393,20 +3437,18 @@ QJsonObject MockBackend::previewRunImport(const QJsonObject &payload, QString *e
                                                            m_runs, m_importFingerprints);
             if (status == QLatin1String("new") || status == QLatin1String("possible_duplicate")) {
                 if (entry.stable && seenIds.contains(runId)) {
-                    const QJsonObject incoming = importFacts(entry.run);
-                    const QJsonObject earlier = importFacts(seenIds.value(runId));
-                    bool same = true;
-                    for (const QString &field : std::as_const(entry.compared))
-                        same = same && (!incoming.contains(field) || incoming.value(field) == earlier.value(field));
+                    const bool same = sameProvidedFacts(entry.run, seenIds.value(runId), entry.compared);
                     status = same ? QStringLiteral("duplicate") : QStringLiteral("conflict");
                     matching = runId;
                 } else if (seenFingerprints.contains(entry.fingerprint)) {
-                    status = QStringLiteral("duplicate");
-                    matching = seenFingerprints.value(entry.fingerprint);
+                    const auto earlier = seenFingerprints.value(entry.fingerprint);
+                    status = sameMentorConfirmation(entry.run, earlier, entry.compared)
+                        ? QStringLiteral("duplicate") : QStringLiteral("conflict");
+                    matching = earlier.value(QStringLiteral("run_id"));
                 } else {
                     if (entry.stable)
                         seenIds.insert(runId, entry.run);
-                    seenFingerprints.insert(entry.fingerprint, runId);
+                    seenFingerprints.insert(entry.fingerprint, entry.run);
                     // The same card read twice (overlapping screenshots, one picture added twice)
                     // differs only in what the reading added: a possible duplicate of the first.
                     const QString twin = importTwinKey(entry.run);

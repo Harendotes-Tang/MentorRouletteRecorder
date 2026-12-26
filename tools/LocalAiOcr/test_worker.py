@@ -164,6 +164,18 @@ class SymbolRereadTests(unittest.TestCase):
             self.fail('Covered marks must not trigger a second prefix recovery')
         self.assertIs(worker.reread_symbols(SimpleNamespace(_load_rec_model=forbidden),image,result),result)
 
+    def test_symbol_group_must_not_reread_across_an_excluded_detection(self):
+        image = np.zeros((60, 100, 3), dtype=np.uint8)
+        image[22:38, 33:39] = 200
+        boxes = [[[x,20],[x+9,20],[x+9,40],[x,40]] for x in (20, 32, 44)]
+        def forbidden():
+            self.fail('A symbol retry must not include a separate detection')
+        engine = SimpleNamespace(_load_rec_model=forbidden)
+        for text in ('×', 'Lv.90', '12:34:56'):
+            with self.subTest(text=text):
+                result = SimpleNamespace(boxes=boxes, txts=['(', text, ')'], scores=[.9]*3)
+                self.assertIs(worker.reread_symbols(engine, image, result), result)
+
     def test_vertical_retry_crop_does_not_consume_the_next_detected_line(self):
         image=np.full((90,180,3), (35,70,30), dtype=np.uint8)
         image[22:39,105:109]=(245,245,245)

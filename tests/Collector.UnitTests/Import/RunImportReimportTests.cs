@@ -48,6 +48,92 @@ public sealed class RunImportReimportTests
 
     private const string Duty = "异界孤城特罗亚宫廷";
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SourceKeyConfirmationConflictSurvivesReorderingAndCommitRecheck(bool original)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var row = new JsonObject { ["source_key"] = "t1", ["duty_name"] = Duty, ["region"] = "CN", ["result"] = "COMPLETED" };
+        var first = row.DeepClone().AsObject();
+        first["mentor_confirmed"] = original;
+        var opposite = row.DeepClone().AsObject();
+        opposite["mentor_confirmed"] = !original;
+        var before = service.PreviewSource("JSON", rows: new JsonArray(opposite.DeepClone()));
+        Assert.Equal("new", Status(before));
+
+        var batch = service.PreviewSource("JSON", rows: new JsonArray(first.DeepClone(), opposite.DeepClone(), row.DeepClone()));
+        var id = Row(batch)["run"]!["run_id"]!.GetValue<string>();
+        Assert.Equal("new", Status(batch));
+        Assert.Equal("conflict", Status(batch, 1));
+        Assert.False(Row(batch, 1)["can_import"]!.GetValue<bool>());
+        Assert.Equal(id, Row(batch, 1)["matching_run_id"]!.GetValue<string>());
+        Assert.Equal("duplicate", Status(batch, 2));
+        var result = CommitAll(service, batch);
+        Assert.Equal(1, result["imported_count"]!.GetValue<int>());
+        Assert.Equal("conflict", Status(result, 1));
+        Assert.Equal("duplicate", Status(result, 2));
+
+        Assert.Equal(1, CommitAll(service, before)["conflict_count"]!.GetValue<int>());
+        var repeated = service.PreviewSource("JSON", rows: new JsonArray(opposite, first, row));
+        Assert.Equal("conflict", Status(repeated));
+        Assert.Equal(id, Row(repeated)["matching_run_id"]!.GetValue<string>());
+        Assert.Equal("duplicate", Status(repeated, 1));
+        Assert.Equal("duplicate", Status(repeated, 2));
+        var stored = Assert.Single(new RunRepository(fixture.Database).Query(null, null, 1, 50).Items);
+        Assert.Equal(original, stored.ImportMetadata!.MentorConfirmed);
+        Assert.Equal(original ? 1 : 0, new StatisticsRepository(fixture.Database, fixture.Settings()).GetDashboard().CompletedCount);
+    }
+
+    [Fact]
+    public void ChangingMentorConfirmationCannotReviveAPurgedSourceKey()
+    {
+        using var fixture = new TestDatabase();
+        var row = new JsonObject { ["source_key"] = "t1", ["duty_name"] = Duty, ["mentor_confirmed"] = false };
+        var parsed = Assert.Single(RunImportSourceParser.Parse("JSON", rows: new JsonArray(row)));
+        var prior = RunImportCandidateNormalizer.Normalize(parsed, "JSON", null, null, fixture.Clock.UtcNow).Run!;
+        EarlierImports.Tombstone(fixture, prior.RunId, prior.ImportMetadata!.SourceFingerprint);
+        row["mentor_confirmed"] = true;
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var preview = service.PreviewSource("JSON", rows: new JsonArray(row.DeepClone()));
+        Assert.Equal("conflict", Status(preview));
+        Assert.Equal(1, CommitAll(service, preview)["conflict_count"]!.GetValue<int>());
+        Assert.Equal(0, fixture.Count("mentor_runs"));
+    }
+
+    [Fact]
+    public void RecheckingLegacyMetadataDoesNotTurnAnOmittedConfirmationIntoAnExplicitOne()
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var row = new JsonObject { ["source_key"] = "t1", ["duty_name"] = Duty, ["mentor_confirmed"] = false };
+        CommitAll(service, service.PreviewSource("JSON", rows: new JsonArray(row.DeepClone())));
+        row.Remove("mentor_confirmed");
+        row["import_metadata"] = new JsonObject();
+        var preview = service.PreviewSource("JSON", rows: new JsonArray(row));
+        Assert.Equal("duplicate", Status(preview));
+        var rechecked = service.PreviewSource("JSON", rows: new JsonArray(Row(preview)["candidate"]!.DeepClone()));
+        Assert.Equal("duplicate", Status(rechecked));
+        Assert.Equal(1, CommitAll(service, rechecked)["duplicate_count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void HistoricalBlankIdentityKeepsItsOriginalDuplicateRule()
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        const string csv = "source_key,duty_name,mentor_confirmed\n," + Duty + ",false";
+        var parsed = Assert.Single(RunImportSourceParser.Parse("CSV", text: csv));
+        var old = RunImportCandidateNormalizer.Normalize(parsed, "CSV", null, null, fixture.Clock.UtcNow).Run!;
+        fixture.InsertImported(old);
+        var preview = service.PreviewSource("CSV", text: "source_key,duty_name,mentor_confirmed\n," + Duty + ",true");
+        Assert.Equal("duplicate", Status(preview));
+        var rechecked = service.PreviewSource("CSV", rows: new JsonArray(Row(preview)["candidate"]!.DeepClone()));
+        Assert.Equal("duplicate", Status(rechecked));
+        Assert.Equal(1, CommitAll(service, rechecked)["duplicate_count"]!.GetValue<int>());
+    }
+
     private static JsonObject PreviewCsv(RunImportService service, string path, string text)
     {
         File.WriteAllText(path, text);

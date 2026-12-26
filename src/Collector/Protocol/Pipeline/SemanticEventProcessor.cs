@@ -76,6 +76,7 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
         int RevisionsAppended)
     {
         public RunIndexCheckpoint? RunIndex { get; set; }
+        public string? FinishedRunId { get; set; }
     }
 
     private readonly MentorRunStateMachine _machine;
@@ -209,7 +210,7 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
             // across retries, even if a retry generates a different run id.
             if (checkpoint is not null && command is CreateRunCommand)
                 checkpoint.RunIndex ??= CaptureRunIndex();
-            Apply(command, semanticEvent, transaction);
+            Apply(command, semanticEvent, transaction, checkpoint);
         }
 
         return new ProcessedEvent(
@@ -283,11 +284,13 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
         {
             try
             {
+                checkpoint.FinishedRunId = null;
                 _runInTransaction(transaction =>
                 {
                     Process(semanticEvent, transaction, checkpoint);
                     AppendPendingRevisions(transaction);
                 });
+                LastFinishedRunId = checkpoint.FinishedRunId;
                 LastStorageError = null;
                 return;
             }
@@ -315,6 +318,9 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
     /// of what the capture fault text can tell the user about why recording stopped.
     /// </summary>
     public string? LastStorageError { get; private set; }
+
+    /// <summary>Run actually finished by the most recently committed live event, if any.</summary>
+    internal string? LastFinishedRunId { get; private set; }
 
     /// <summary>True for a failure that a second attempt may survive.</summary>
     /// <param name="ex">Failure thrown by the commit.</param>
@@ -438,7 +444,8 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
             $"{_options.IdSeed}:lifecycle:{kind}:{ordinal}");
     }
 
-    private void Apply(StateCommand command, SemanticEvent semanticEvent, SqliteTransaction transaction)
+    private void Apply(StateCommand command, SemanticEvent semanticEvent, SqliteTransaction transaction,
+        ProcessorCheckpoint? checkpoint)
     {
         // A user may permanently remove the active soft-deleted run. The machine must still
         // consume its later messages and reach the next match, while no erased row or trail is
@@ -539,6 +546,7 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
                     PendingReview = finish.PendingReview || current.PendingReview,
                     UpdatedAtUtc = finish.EndedAtUtc,
                 });
+                if (checkpoint is not null) checkpoint.FinishedRunId = finish.RunId;
                 break;
 
             case AppendEventCommand append when !_alreadyPersistedRunIds.Contains(append.RunId):

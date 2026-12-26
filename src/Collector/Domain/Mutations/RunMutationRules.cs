@@ -70,6 +70,12 @@ public static class RunMutationRules
                 run);
         }
 
+        if (run.Result == RunResult.CancelledBeforeEntry &&
+            (run.EnteredAtUtc is not null || run.JoinedInProgress is not null))
+        {
+            throw Violation(RunRuleViolationKind.CancellationWithEntry, RunRuleProperty.Result, run);
+        }
+
         // A run may have no recalled endpoints, whatever its result and source: a hand-entered
         // or imported record keeps its known outcome without an entry or end time, and the
         // duration stays unknown (docs/manual-correction.md §7). Supplied times still cross

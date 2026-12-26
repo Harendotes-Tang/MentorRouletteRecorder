@@ -206,6 +206,14 @@ def is_inside_repository(path: str) -> bool:
         return False
 
 
+def checked_row_id(row, rows, source):
+    """Reject ambiguous keys (including bool) and duplicates across all fetched pages."""
+    key = row.get("row_id") if isinstance(row, dict) else None
+    if type(key) is not int or key < 0 or key in rows:
+        raise ValueError("%s invalid or repeated row %s" % (source, key))
+    return key
+
+
 def fetch_english_rows(raw_dir: str | None, game_version: str | None = None):
     """Page through ContentFinderCondition. Returns (rows, urls, digest, api_version).
 
@@ -260,8 +268,8 @@ def fetch_english_rows(raw_dir: str | None, game_version: str | None = None):
         if not page_rows:
             break
         for row in page_rows:
-            rows[int(row["row_id"])] = row
-        after = int(page_rows[-1]["row_id"])
+            after = checked_row_id(row, rows, "ContentFinderCondition/en")
+            rows[after] = row
         if len(page_rows) < XIVAPI_PAGE_SIZE:
             break
     else:
@@ -867,13 +875,10 @@ def fetch_name_sheet(sheet, fields, language, game_version, requests, raw_dir, m
         if not isinstance(page_rows, list):
             raise ValueError("%s/%s has no valid rows array" % (sheet, language))
         for row in page_rows:
-            key = row["row_id"]
-            if type(key) is not int or key < 0 or key in rows:
-                raise ValueError("%s/%s invalid or repeated row %s" % (sheet, language, key))
-            rows[key] = row.get("fields") or {}
+            after = checked_row_id(row, rows, "%s/%s" % (sheet, language))
+            rows[after] = row.get("fields") or {}
         if len(page_rows) < XIVAPI_PAGE_SIZE:
             return rows
-        after = int(page_rows[-1]["row_id"])
     raise ValueError("%s/%s still returned a full page after %d pages; raise XIVAPI_MAX_PAGES "
                      "or the sheet's own page limit" % (sheet, language, page_limit))
 
@@ -889,11 +894,20 @@ def resolve_xivapi_version(game_version, requests, raw_dir):
         names = entry.get("names", [])
         if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
             raise ValueError("XIVAPI version names must be an array of strings")
-        if entry.get("key") == game_version or (game_version is None and "latest" in names):
-            return entry.get("key"), names
-    if game_version is None:
-        raise ValueError("XIVAPI's version list names no latest version")
-    return game_version, []
+        if game_version is None:
+            if "latest" not in names:
+                continue
+            game_version = entry.get("key")
+            break
+        if entry.get("key") == game_version:
+            break
+    else:
+        if game_version is None:
+            raise ValueError("XIVAPI's version list names no latest version")
+        names = []  # An explicit key may no longer have an alias in the listing.
+    if not isinstance(game_version, str) or not game_version.strip():
+        raise ValueError("XIVAPI did not identify a game version")
+    return game_version, names
 
 
 def fetch_xivapi_names(game_version, raw_dir):
@@ -1167,8 +1181,6 @@ def run_mentor_pool(args, raw_dir):
         requests = []
         requested = None if args.game_version == "latest" else args.game_version
         key, names = resolve_xivapi_version(requested, requests, raw_dir)
-        if not isinstance(key, str) or not key:
-            raise ValueError("XIVAPI did not identify a game version")
         rows = fetch_name_sheet(sheet, "Name,MentorRoulette", "en", key, requests, raw_dir)
         version = next((label for label in names if label != "latest"), key)
         documents.append(mentor_pool.snapshot("GLOBAL", generation, version, rows, {

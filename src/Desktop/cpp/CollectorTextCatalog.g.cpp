@@ -544,6 +544,7 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "该记录已经处于删除状态。", "mutation.already_deleted"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "请先保存区服与角色，再按目标区服更正副本。", "mutation.automatic_region.duty_separate"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "只能更正已结束且未删除的自动记录的区服。", "mutation.automatic_region.needs_finished"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。", "mutation.cancellation_with_entry"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "时长不能为负数。", "mutation.duration_negative"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "进入副本的时间不能晚于结束时间。", "mutation.entered_after_ended"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "匹配时间不能晚于结束时间。", "mutation.matched_after_ended"), .args = ""},

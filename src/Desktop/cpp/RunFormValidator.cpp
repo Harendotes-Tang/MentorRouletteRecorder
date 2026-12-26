@@ -1,5 +1,6 @@
 #include "RunFormValidator.h"
 
+#include "CollectorText.h"
 #include "DisplayTimeZone.h"
 #include "Formatters.h"
 #include "workflows/UtcTimestamp.h"
@@ -163,6 +164,12 @@ QVariantMap RunFormValidator::validate(const QVariantMap &form, const QVariantMa
                        tr("请按“时:分:秒”填写结束时间，例如 22:00:00。"));
     }
 
+    if (text(form, "result") == QLatin1String("CANCELLED_BEFORE_ENTRY")
+        && (entered.isValid() || !form.value(QStringLiteral("entry")).isNull())) {
+        return failure(QStringLiteral("ERR_BAD_REQUEST"),
+                       collector_text::render(collector_text::textRef("mutation.cancellation_with_entry")));
+    }
+
     if (entered.isValid() && matched.isValid() && entered < matched) {
         return failure(QStringLiteral("ERR_TIME_ORDER"),
                        tr("时间顺序错误：进本时间早于匹配时间。"));
@@ -200,13 +207,13 @@ QVariantList RunFormValidator::diff(const QVariantMap &before, const QVariantMap
         rows.append(row);
     };
 
-    // Recorded names and (for duties) identity decide whether a field changed.
+    // Recorded names and identity decide whether a field changed.
     // Labels show the localized names and distinguishing IDs in the table.
     const auto addName = [&rows](const QString &label, const QVariantMap &before,
                                  const QVariantMap &form, const char *key, const char *shownKey,
-                                 const char *identityKey = nullptr) {
-        const bool sameIdentity = !identityKey
-            || before.value(QLatin1String(identityKey)).toLongLong() == form.value(QLatin1String(identityKey)).toLongLong();
+                                 const char *identityKey) {
+        const bool sameIdentity = before.value(QLatin1String(identityKey)).toLongLong()
+            == form.value(QLatin1String(identityKey)).toLongLong();
         if (sameIdentity && text(before, key) == text(form, key))
             return;
         const auto shown = [key, shownKey](const QVariantMap &map) {
@@ -221,7 +228,7 @@ QVariantList RunFormValidator::diff(const QVariantMap &before, const QVariantMap
     };
 
     addName(tr("副本"), before, form, "duty_name", "duty_label", "content_id");
-    addName(tr("职业"), before, form, "job_name", "job_label");
+    addName(tr("职业"), before, form, "job_name", "job_label", "job_id");
     add(tr("匹配日期"), text(before, "date"), text(form, "date"));
     add(tr("匹配时间"), text(before, "matched"), text(form, "matched"));
     if (!text(before, "entered").isEmpty() || !text(form, "entered").isEmpty())

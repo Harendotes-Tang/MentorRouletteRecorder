@@ -4865,6 +4865,11 @@ SHA256: %3</translation>
         <translation>The match time can&apos;t be later than the duty entry time.</translation>
     </message>
     <message>
+        <source>进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。</source>
+        <comment>mutation.cancellation_with_entry</comment>
+        <translation>For “Canceled before entry”, clear “Entered at” and set “Entry mode” to “Not sure”, or change the result.</translation>
+    </message>
+    <message>
         <source>未做任何修改，不会写入修订记录。</source>
         <comment>mutation.no_changes</comment>
         <translation>Nothing was changed, so no revision is written.</translation>
@@ -14021,8 +14026,8 @@ Turning this off excludes the clear from achievement progress, but the run still
         <translation>End date</translation>
     </message>
     <message>
-        <source>进本前取消：进本与结束时间可留空。</source>
-        <translation>Canceled before entry: “Entered at” and “Ended at” can be left blank.</translation>
+        <source>进本前取消时，请留空进本时间，并在第 1 步将进入方式设为“不清楚”。结束时间可留空。</source>
+        <translation>For “Canceled before entry”, leave “Entered at” blank and set “Entry mode” to “Not sure” in step 1. “Ended at” is optional.</translation>
     </message>
     <message>
         <source>跨天？</source>

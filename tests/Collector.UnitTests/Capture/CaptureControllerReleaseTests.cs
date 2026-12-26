@@ -18,6 +18,42 @@ namespace MentorRecorder.Collector.UnitTests;
 public sealed class CaptureControllerReleaseTests : CaptureControllerTestBase
 {
     [Fact]
+    public async Task AnErrorReportedDuringAUserStopEndsTheSessionAsAnError()
+    {
+        WithGame();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _sink = new FailingSink(new GatedSink(entered, release));
+        using var controller = Build();
+        var session = controller.Start().CaptureSessionId!;
+        Task? stop = null;
+        try
+        {
+            Source.PushOpcode(1);
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            stop = Task.Run(() => controller.Stop());
+            Assert.True(SpinWait.SpinUntil(() => controller.State == CaptureControllerState.Stopping, TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            release.Set();
+            if (stop is not null) await stop.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        Assert.Contains("stopped:Error", _lifecycle.Events);
+        Assert.Equal(CaptureEndReason.Error, new CaptureSessionRepository(_database.Database).Get(session)!.EndReason);
+    }
+
+    private sealed class FailingSink(GatedSink gate) : IDecodedMessageSink
+    {
+        public void Accept(DecodedMessage message)
+        {
+            gate.Accept(message);
+            throw new IOException("entry rejected during drain");
+        }
+    }
+
+    [Fact]
     public void FailedStartRollbackRetainsTheOriginalStopReasonForRetry()
     {
         WithGame();

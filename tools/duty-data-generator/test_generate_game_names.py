@@ -192,6 +192,27 @@ class GameNamesFetchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 generate.resolve_commit(game_names.TC_REPOSITORY, "main", [], None)
 
+    def test_unrelated_keyless_version_cannot_unpin_the_latest_sheets(self):
+        sources = FakeNameSources()
+        def fetch(url, timeout=60):
+            if url.endswith("/version"):
+                return sources.encode({"versions": [{"names": ["old"]},
+                                                    {"key": SAMPLE_VERSION, "names": ["latest"]}]})
+            return sources(url, timeout)
+        with mock.patch.object(generate, "http_get", side_effect=fetch):
+            _, provenance = generate.fetch_xivapi_names(None, None)
+        self.assertEqual(SAMPLE_VERSION, provenance["game_version"])
+        self.assertTrue(sources.requests)
+        self.assertTrue(all("version=" + SAMPLE_VERSION in url for url in sources.requests))
+
+    def test_latest_requires_a_nonempty_string_key_before_fetching_any_sheets(self):
+        for key in (None, "", "  ", True, 42):
+            reply = FakeNameSources.encode({"versions": [{"key": key, "names": ["latest"]}]})
+            with self.subTest(key=key), mock.patch.object(generate, "http_get", return_value=reply) as get:
+                with self.assertRaisesRegex(ValueError, "did not identify a game version"):
+                    generate.fetch_xivapi_names(None, None)
+                self.assertEqual(1, get.call_count)
+
     def test_latest_resolves_to_the_key_xivapi_names_latest(self):
         with mock.patch.object(generate, "http_get", side_effect=FakeNameSources()):
             self.assertEqual(("sample-latest", ["7.57", "latest"]),

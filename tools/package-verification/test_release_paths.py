@@ -160,9 +160,10 @@ function Start-Process {{
     [IO.File]::WriteAllText($RedirectStandardOutput, '{{"mode":"serve"}}')
     [pscustomobject]@{{ Id = 123; HasExited = $true }}
 }}
-$gate = $ast.EndBlock.Statements | Where-Object {{ $_.Extent.Text.StartsWith("if (Test-GateSkipped 'listener-check')") }}
+$gate = $ast.FindAll({{ param($node) $node -is [Management.Automation.Language.IfStatementAst] -and
+    $node.Extent.Text.StartsWith("if (Test-GateSkipped 'listener-check')") }}, $true)
 if (@($gate).Count -ne 1) {{ throw 'Missing listener gate' }}
-$run = [scriptblock]::Create($gate.Extent.Text)
+$run = [scriptblock]::Create($gate[0].Extent.Text)
 $results = foreach ($scenario in @('ok', 'launchError', 'netstatError', 'udp')) {{
     try {{ . $run 6>$null }} catch {{ if ($scenario -ne 'launchError' -or $_.Exception.Message -ne 'fixture launch failure') {{ throw }} }}
     $script:probe['restored'] = $env:MR_DATA_DIR
@@ -206,9 +207,10 @@ function Invoke-PackageVerificationProcess($StartInfo, $TimeoutSeconds) {{
     if ($TimeoutSeconds -ne 60) {{ throw 'Unexpected timeout' }}
     return [pscustomobject]@{{ 'ExitCode' = $case.exit; 'Stdout' = $case.text; 'TimedOut' = $case.timeout }}
 }}
-$decision = $ast.EndBlock.Statements | Where-Object {{ $_.Extent.Text.StartsWith("if (Test-GateSkipped 'live-capture-status')") }}
+$decision = $ast.FindAll({{ param($node) $node -is [Management.Automation.Language.IfStatementAst] -and
+    $node.Extent.Text.StartsWith("if (Test-GateSkipped 'live-capture-status')") }}, $true)
 if (@($decision).Count -ne 1) {{ throw 'Missing capture doctor decision' }}
-$gateScript = [scriptblock]::Create($decision.Extent.Text)
+$gateScript = [scriptblock]::Create($decision[0].Extent.Text)
 function Add-Failure([string]$Name, [string]$Detail) {{
     if ($Name -ne 'live-capture-status') {{ throw "Unexpected gate $Name" }}
     $script:failed = $true

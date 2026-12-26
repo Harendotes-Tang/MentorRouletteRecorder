@@ -95,9 +95,10 @@ public:
     /// file in \a adds into the run's folder, then deletes every path in
     /// \a removes that lies inside it. Every source is checked before anything
     /// is done, so a bad file fails the whole call with nothing applied, removals
-    /// included. Once copying starts it is all-or-nothing (a failure removes the
-    /// copies this call made); a removal that fails is reported and the other
-    /// removals continue. Returns {ok, error, added (source paths), removed}.
+    /// included. A copy failure rolls back the batch and skips removals. Any
+    /// copies that could not be rolled back are still reported in added.
+    /// Requested removals continue past failures. Returns {ok, error, added
+    /// (source paths), removed}.
     Q_INVOKABLE QVariantMap commit(const QString &runId, const QStringList &adds,
                                    const QStringList &removes);
     /// The one-step forms for places without a staging step (the detail panel,

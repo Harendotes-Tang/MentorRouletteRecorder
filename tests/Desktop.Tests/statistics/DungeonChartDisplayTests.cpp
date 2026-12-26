@@ -9,6 +9,8 @@
 #include "IBackend.h"
 #include "JobCatalog.h"
 #include "LanguageManager.h"
+#include "MentorPoolController.h"
+#include "RecordingBackend.h"
 #include "RoleCatalog.h"
 #include "StatsModels.h"
 
@@ -268,6 +270,44 @@ class DungeonChartDisplayTests final : public QObject
 {
     Q_OBJECT
 private slots:
+    void mentorPoolReconnectReloadsOnlyTheOpenRegionAndIgnoresLateReplies()
+    {
+        mrtest::RecordingBackend backend;
+        mr::MentorPoolController pool(&backend);
+        const QJsonObject offline{{"region", "TC"}, {"consent", "disabled"}, {"duties", QJsonArray{42}}};
+        pool.browse(QStringLiteral("TC"));
+        backend.last().reply->succeed(offline);
+        QVERIFY(!pool.busy() && !pool.unavailable());
+        backend.setConnected(false);
+        QVERIFY(pool.unavailable() && !pool.busy());
+        QVERIFY(pool.snapshot().isEmpty());
+        QVERIFY(pool.duties().isEmpty());
+        backend.setConnected(true);
+        QVERIFY(pool.busy() && pool.snapshot().isEmpty());
+        QCOMPARE(backend.calls.size(), 2);
+        QCOMPARE(backend.last().payload.value("region").toString(), QStringLiteral("TC"));
+        QCOMPARE(backend.last().payload.value("action").toString(), QStringLiteral("browse"));
+        const auto old = backend.last().reply;
+        backend.setConnected(false);
+        QVERIFY(pool.unavailable() && !pool.busy());
+        backend.setConnected(true);
+        QCOMPARE(backend.calls.size(), 3);
+        backend.last().reply->succeed({{"region", "TC"}, {"consent", "enabled"}, {"status", "blocked"},
+                                      {"duties", QJsonArray{32}}});
+        old->succeed(offline);
+        QVERIFY(!pool.unavailable() && !pool.busy());
+        QCOMPARE(pool.snapshot().value("consent").toString(), QStringLiteral("enabled"));
+        QCOMPARE(pool.duties(), QVariantList{32});
+        backend.setConnected(false);
+        backend.setConnected(true);
+        backend.last().reply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("read failed"));
+        QVERIFY(pool.unavailable() && pool.snapshot().isEmpty() && pool.duties().isEmpty());
+        backend.setConnected(false);
+        pool.stopPolling();
+        backend.setConnected(true);
+        QCOMPARE(backend.calls.size(), 4);
+    }
+
     void mentorPoolSearchAndRegionAreIndependentOfStatistics()
     {
         mr::LanguageManager language(nullptr);

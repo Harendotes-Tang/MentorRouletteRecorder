@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run the real summary block of scripts/verify.ps1 without running any of its gates.
+"""Test scripts/verify.ps1 preflight and selected gates without a build or live probes.
 
-Only package.ps1 assesses distribution readiness. The test parses verify.ps1, takes the top-level statements from the summary heading
-to the end of the script, and evaluates only those against chosen inputs - no build, no
+Only package.ps1 assesses distribution readiness. The test parses verify.ps1, takes statements from the summary heading
+to the end of the guarded block, and evaluates only those against chosen inputs - no build, no
 test, no probe process runs. The same technique as test_package_build_directory.py.
 """
 
@@ -27,6 +27,18 @@ def ps_literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
+VERIFY_GATES = f"""
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile({ps_literal(VERIFY)}, [ref]$tokens, [ref]$errors)
+if ($errors.Count) {{ throw 'Cannot parse verify.ps1' }}
+$guard = $ast.EndBlock.Statements[-1]
+if ($guard -isnot [Management.Automation.Language.TryStatementAst] -or $null -eq $guard.Finally) {{
+    throw 'Missing offline environment guard'
+}}
+$statements = @($guard.Body.Statements)
+"""
+
+
 @unittest.skipUnless(os.name == "nt", "Windows verification script")
 class VerifySummaryTests(unittest.TestCase):
     @classmethod
@@ -35,17 +47,60 @@ class VerifySummaryTests(unittest.TestCase):
         if not cls.shell:
             raise unittest.SkipTest("PowerShell 7 (pwsh) is required")
 
+    def test_network_switches_are_scoped_to_each_in_process_run(self):
+        # Stop both scripts before any real build, test or probe. The preflight sees
+        # the switches while the calling process must get its original values back.
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$names = 'MR_DISABLE_SHARED_FETCH', 'MR_DISABLE_DUTY_COMMUNITY', 'MR_DISABLE_MENTOR_POOL',
+         'MR_DISABLE_ONLINE_SPEECH', 'MR_DISABLE_UPDATE_CHECK'
+$env:MR_BUILD_DIR = 'build'
+function Assert-Offline {{
+    foreach ($key in $names) {{
+        if ([Environment]::GetEnvironmentVariable($key) -ne '1') {{ throw "Not disabled: $key" }}
+    }}
+}}
+function Get-Process {{
+    Assert-Offline
+    if ($scenario -eq 'throw') {{ throw 'preflight error' }}
+    [pscustomobject]@{{ ProcessName = 'MentorRecorderFixture'; Id = 123 }}
+}}
+function Get-ChildItem {{ Assert-Offline; throw 'discovery error' }}
+foreach ($initial in @($null, '0', '1')) {{
+    foreach ($scenario in 'directory', 'throw', 'exit', 'test') {{
+        foreach ($key in $names) {{ Set-Item -LiteralPath "Env:\\$key" -Value $initial }}
+        $failure = ''
+        try {{
+            if ($scenario -eq 'test') {{ & {ps_literal(VERIFY.with_name('test.ps1'))} -NoBuild 6>$null }}
+            else {{ & {ps_literal(VERIFY)} -Distribution:($scenario -eq 'directory') 6>$null }}
+        }}
+        catch {{ $failure = $_.Exception.Message }}
+        switch ($scenario) {{
+            'directory' {{ if ($failure -notlike 'MR_BUILD_DIR *') {{ throw "Expected directory refusal: $failure" }} }}
+            'throw' {{ if ($failure -ne 'preflight error') {{ throw "Expected preflight error: $failure" }} }}
+            'exit' {{ if ($failure -or $LASTEXITCODE -ne 1) {{ throw "Expected preflight exit 1: $failure" }} }}
+            'test' {{ if ($failure -ne 'discovery error') {{ throw "Expected discovery error: $failure" }} }}
+        }}
+        foreach ($key in $names) {{
+            $actual = [Environment]::GetEnvironmentVariable($key)
+            if ($initial -ne $actual) {{ throw "$scenario leaked $key, expected '$initial', got '$actual'" }}
+        }}
+    }}
+}}
+Write-Output 'restored'
+"""
+        completed = subprocess.run(
+            [self.shell, "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertEqual("restored", completed.stdout.strip())
+
     def run_summary(self, *, no_build=False, test_filter="", skipped=(), failures=()):
         script = f"""
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-$source = [IO.File]::ReadAllText({ps_literal(VERIFY)}, [Text.Encoding]::UTF8)
-$tokens = $null
-$errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
-if ($errors.Count) {{ throw 'Cannot parse verify.ps1' }}
-$statements = @($ast.EndBlock.Statements)
+{VERIFY_GATES}
 $start = -1
 for ($i = 0; $i -lt $statements.Count; $i++) {{
     if ($statements[$i].Extent.Text -match '^Write-Head\\s+''结论') {{ $start = $i; break }}
@@ -136,12 +191,7 @@ class VerifyStaticAnalysisStepTests(unittest.TestCase):
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-$source = [IO.File]::ReadAllText({ps_literal(VERIFY)}, [Text.Encoding]::UTF8)
-$tokens = $null
-$errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
-if ($errors.Count) {{ throw 'Cannot parse verify.ps1' }}
-$statements = @($ast.EndBlock.Statements)
+{VERIFY_GATES}
 $start = -1
 for ($i = 0; $i -lt $statements.Count; $i++) {{
     if ($statements[$i].Extent.Text -match '^Write-Head\\s+''C\\+\\+ ') {{ $start = $i; break }}
@@ -255,11 +305,7 @@ class VerifyToolSelfTestStepTests(unittest.TestCase):
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-$source = [IO.File]::ReadAllText({ps_literal(VERIFY)}, [Text.Encoding]::UTF8)
-$tokens = $null; $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
-if ($errors.Count) {{ throw 'Cannot parse verify.ps1' }}
-$statements = @($ast.EndBlock.Statements)
+{VERIFY_GATES}
 $start = -1; $summaryStart = -1
 for ($i = 0; $i -lt $statements.Count; $i++) {{
     if ($statements[$i].Extent.Text -match '^Write-Head\\s+''工具自测') {{ $start = $i }}
@@ -343,11 +389,7 @@ class VerifyImportTemplateStepTests(unittest.TestCase):
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-$source = [IO.File]::ReadAllText({ps_literal(VERIFY)}, [Text.Encoding]::UTF8)
-$tokens = $null; $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
-if ($errors.Count) {{ throw 'Cannot parse verify.ps1' }}
-$statements = @($ast.EndBlock.Statements)
+{VERIFY_GATES}
 $start = -1
 for ($i = 0; $i -lt $statements.Count; $i++) {{
     if ($statements[$i].Extent.Text -match '^Write-Head\\s+''导入模板') {{ $start = $i; break }}

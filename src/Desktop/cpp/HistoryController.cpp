@@ -1026,7 +1026,7 @@ void HistoryController::sendRunMutation(const QString &kind, const QString &runI
         if (contextGeneration != m_resultRequestContextGeneration)
             return;
         if (!ok) {
-            reportMutationFailure(code, message, kind, runId, sent && sent->neverSent());
+            reportMutationFailure(code, message, kind, runId, sent);
             return;
         }
         adoptRunMutation(kind, payload, keepSelection);
@@ -1055,9 +1055,10 @@ void HistoryController::adoptRunMutation(const QString &kind, const QVariantMap 
 }
 
 void HistoryController::reportMutationFailure(const QString &code, const QString &message,
-                                              const QString &kind, const QString &runId, bool neverSent)
+                                              const QString &kind, const QString &runId, const BackendReply *reply)
 {
-    Q_EMIT mutationFailed(code, message, kind, runId, neverSent);
+    Q_EMIT mutationFailed(code, message, kind, runId, reply && reply->neverSent(),
+                          outcomeUncertain(reply, false, code));
     Q_EMIT toastRequested(message.isEmpty() ? code : message);
 }
 
@@ -1128,8 +1129,7 @@ void HistoryController::createManualRun(const QVariantMap &fields, const QString
                                                  const QString &code, const QString &message) {
             settle(m_unansweredCreate, requestId, ok, code);
             if (!ok) {
-                reportMutationFailure(code, message, QStringLiteral("create"), QString(),
-                                      sent && sent->neverSent());
+                reportMutationFailure(code, message, QStringLiteral("create"), QString(), sent);
                 return;
             }
             announceMutation(QStringLiteral("create"), payload);
@@ -1311,7 +1311,7 @@ void HistoryController::sendResultCorrection(const QString &runId, int expectedR
                                                    jobId);
             return;
         }
-        reportMutationFailure(code, message, kind, runId, sent && sent->neverSent());
+        reportMutationFailure(code, message, kind, runId, sent);
     });
 }
 

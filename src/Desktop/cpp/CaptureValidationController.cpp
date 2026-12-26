@@ -98,41 +98,61 @@ QString CaptureValidationController::effectiveProfileStatus() const
     return fromStatus != kVerified ? fromStatus : standalone;
 }
 
+CaptureValidationController::Action CaptureValidationController::captureAction() const
+{
+    // A stale snapshot can still identify an ongoing capture to stop, but
+    // after retries run out it cannot authorize a new start.
+    const auto current = state();
+    if (current == QLatin1String("WAITING"))
+        return Action::CancelWait;
+    if (current == QLatin1String("RECORDING"))
+        return Action::StopValidation;
+    if (current == QLatin1String("STOPPING"))
+        return Action::Stopping;
+    if (m_host && m_host->formalCapturing())
+        return Action::StopCapture;
+    if (m_retriesExhausted)
+        return Action::Unconfirmed;
+    if (!m_profileLoaded || !m_statusLoaded)
+        return Action::Loading;
+    if (m_host && m_host->candidateValidationEnabled())
+        return Action::StartCandidate;
+    return effectiveProfileStatus() == kVerified ? Action::StartCapture : Action::StartValidation;
+}
+
 QString CaptureValidationController::actionLabel() const
 {
     // No 「…」 on a button: while a command is on the wire, or a validation is
     // stopping, the button keeps the label of the action under way and its
     // turning ring (busy, bound in QML) shows the wait; it is disabled meanwhile.
-    if (state() == QLatin1String("WAITING"))
-        return tr("取消等待");
-    if (state() == QLatin1String("RECORDING") || state() == QLatin1String("STOPPING"))
-        return tr("停止验证");
-    if (m_host && m_host->formalCapturing())
-        return tr("停止捕获");
-    if (m_retriesExhausted)
-        return tr("状态未确认");
-    if (!m_profileLoaded || !m_statusLoaded)
-        return tr("正在确认状态");
-    if (m_host && m_host->candidateValidationEnabled())
-        return tr("开始候选捕获");
-    return effectiveProfileStatus() == kVerified ? tr("开始捕获") : tr("开始验证");
+    switch (captureAction()) {
+    case Action::CancelWait: return tr("取消等待");
+    case Action::StopValidation:
+    case Action::Stopping: return tr("停止验证");
+    case Action::StopCapture: return tr("停止捕获");
+    case Action::Unconfirmed: return tr("状态未确认");
+    case Action::Loading: return tr("正在确认状态");
+    case Action::StartCandidate: return tr("开始候选捕获");
+    case Action::StartCapture: return tr("开始捕获");
+    case Action::StartValidation: return tr("开始验证");
+    }
+    Q_UNREACHABLE();
 }
 
 bool CaptureValidationController::actionEnabled() const
+{
+    return canPerform(captureAction());
+}
+
+bool CaptureValidationController::canPerform(Action action) const
 {
     // A marker in flight is answered first, as for metadataActionEnabled(): a stop would
     // drop its answer, a refusal included (review 2026-12-16, 4.2).
     if (!m_backend || !m_backend->isConnected() || m_commandBusy || m_markerBusy)
         return false;
-    if (state() == QLatin1String("STOPPING"))
+    if (action == Action::Stopping || action == Action::Unconfirmed || action == Action::Loading)
         return false;
-    if (active() || (m_host && m_host->formalCapturing()))
-        return true;
-    if (!m_profileLoaded || !m_statusLoaded)
-        return false;
-    if ((m_host && m_host->candidateValidationEnabled()) || effectiveProfileStatus() == kVerified)
-        return true;
-    return m_available;
+    return action != Action::StartValidation || m_available;
 }
 
 bool CaptureValidationController::metadataActionEnabled() const
@@ -447,19 +467,20 @@ void CaptureValidationController::setFailure(const QString &code, const LiveText
 
 void CaptureValidationController::toggle()
 {
-    if (!m_backend || !actionEnabled())
+    const Action action = captureAction();
+    if (!canPerform(action))
         return;
 
     m_commandBusy = true;
     m_error.clear();
     Q_EMIT changed();
 
-    if (active()) {
+    if (action == Action::CancelWait || action == Action::StopValidation) {
         stopValidation();
         return;
     }
 
-    if (m_host && m_host->formalCapturing()) {
+    if (action == Action::StopCapture) {
         const quint64 generation = ++m_generation;
         const quint64 captureRevision = m_host->formalCaptureRevision();
         BackendReply *reply = m_backend->stopCapture();
@@ -486,7 +507,7 @@ void CaptureValidationController::toggle()
         return;
     }
 
-    if ((m_host && m_host->candidateValidationEnabled()) || effectiveProfileStatus() == kVerified) {
+    if (action == Action::StartCapture || action == Action::StartCandidate) {
         ++m_generation;
         startFormalCapture(m_adapterId);
         return;

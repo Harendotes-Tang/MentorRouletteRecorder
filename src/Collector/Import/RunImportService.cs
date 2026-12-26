@@ -471,7 +471,11 @@ public sealed partial class RunImportService
                     matching = earlier.Run!.RunId;
                 }
                 else if (seenFingerprints.TryGetValue(run.ImportMetadata!.SourceFingerprint, out earlier))
-                { status = "duplicate"; matching = earlier.Run!.RunId; }
+                {
+                    var earlierRun = earlier.Run!;
+                    status = FingerprintStatus(candidate, earlierRun.ImportMetadata!.MentorConfirmed);
+                    matching = earlierRun.RunId;
+                }
                 else
                 {
                     if (candidate.HasStableId) seenIds[run.RunId] = candidate;
@@ -540,6 +544,10 @@ public sealed partial class RunImportService
             : CollectorException.BadRequest(verbatim.Chinese, "file_path");
     }
 
+    private static string FingerprintStatus(ImportCandidate candidate, bool mentorConfirmed) =>
+        candidate.ComparedFields.Contains("source_key") && !candidate.AgreesOnMentorConfirmation(mentorConfirmed)
+            ? "conflict" : "duplicate";
+
     // Commit and historical blank-key assignment need all identity checks, including region
     // migrations. Time-based suggestions never block an insert and belong only to the preview.
     private (string Status, string? Matching) ClassifyIdentity(ImportCandidate candidate, SqliteTransaction transaction)
@@ -553,10 +561,10 @@ public sealed partial class RunImportService
             return ("conflict", storedId);
         if (candidate.HasStableId && _runs.GetInternal(storedId, transaction) is { } local)
             return (RunImportCandidateNormalizer.SameProvidedFacts(candidate, local) ? "duplicate" : "conflict", local.RunId);
-        if ((_imports.FindFingerprint(incoming.ImportMetadata!.SourceFingerprint, transaction)
-            ?? previous.Select(fingerprint => _imports.FindFingerprint(fingerprint, transaction))
-                .FirstOrDefault(runId => runId is not null)) is { } exact)
-            return ("duplicate", exact);
+        if ((_imports.FindFingerprintMatch(incoming.ImportMetadata!.SourceFingerprint, transaction)
+            ?? previous.Select(fingerprint => _imports.FindFingerprintMatch(fingerprint, transaction))
+                .FirstOrDefault(match => match is not null)) is { } exact)
+            return (FingerprintStatus(candidate, exact.MentorConfirmed), exact.RunId);
         // The row may be one an earlier import stored under another region: a region-less row that got a region in
         // that preview (picked by the person or the Desktop's default), one this reading gives a different region,
         // or one 1.8.0 imported without a region that schema 13 made a CN record. It is offered as a possible
@@ -565,14 +573,14 @@ public sealed partial class RunImportService
         var regions = candidate.RegionalFingerprints ?? [];
         foreach (var fingerprint in candidate.BlankIdentity is { } blank ? regions.Concat(blank.RegionalFingerprints) : regions)
         {
-            if (_imports.FindFingerprint(fingerprint, transaction) is not { } regional)
+            if (_imports.FindFingerprintMatch(fingerprint, transaction) is not { } regional)
                 continue;
             // Original fingerprints survive an in-place move. The same exact source arriving
             // in the region where that moved record now lives cannot be inserted again.
-            if (_runs.GetInternal(regional, transaction)?.Region == incoming.Region &&
-                _revisions.HasRegionMigration(regional, transaction))
-                return ("duplicate", regional);
-            regionalMatch ??= regional;
+            if (_runs.GetInternal(regional.RunId, transaction)?.Region == incoming.Region &&
+                _revisions.HasRegionMigration(regional.RunId, transaction))
+                return (FingerprintStatus(candidate, regional.MentorConfirmed), regional.RunId);
+            regionalMatch ??= regional.RunId;
         }
         return regionalMatch is null ? ("new", null) : ("possible_duplicate", regionalMatch);
     }

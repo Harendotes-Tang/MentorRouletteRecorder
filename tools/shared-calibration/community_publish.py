@@ -480,6 +480,27 @@ def issue_author(issue):
     return {"id": user["id"], "login": user["login"]}
 
 
+def resolve_submission_links(items, entries, removed, author):
+    """Resolve links before comparing revisions. Only publishable drafts can displace text."""
+    candidates = []
+    for draft in items:
+        if draft["id"] in removed:
+            continue
+        current = entries.get(draft["id"])
+        if current and (current["status"] == "withdrawn" or current["author"]["id"] != author["id"]):
+            continue
+        candidates.append(draft)
+    twins = repeats(candidates, entries, author)
+    # A skipped new item redirects to its twin. A skipped revision keeps its published ID.
+    redirect = {key: twin["id"] for key, twin in twins.items() if key not in entries}
+    gone = removed.difference(entries)
+    resolved = []
+    for draft in items:
+        links = list(dict.fromkeys(redirect.get(link, link) for link in draft["links"] if link not in gone))
+        resolved.append(dict(draft, links=links))
+    return resolved, twins
+
+
 def evaluate(issue, entries, ledger=None, *, generation=1):
     """ledger: the submissions ledger (its daily tally and removed IDs); None for an empty one."""
     ledger = ledger or {}
@@ -496,8 +517,10 @@ def evaluate(issue, entries, ledger=None, *, generation=1):
             return withdraw(parse_withdrawal(block), entries, author, timestamp, generation)
         data = parse_submission(issue)
         revised = dict(entries)
-        unchanged, candidates, withdrawn, refused, carried = set(), [], [], [], []
-        for draft in data["items"]:
+        removed = {item["id"] for item in data["items"] if item["id"] in ledger.get("removed", ())}
+        drafts, twins = resolve_submission_links(data["items"], entries, removed, author)
+        kept, changed, skipped, withdrawn, refused, carried = [], [], [], [], [], []
+        for draft in drafts:
             # Two kinds of item are refused on their own, and the rest of the submission is still
             # published: an ID the library removed (a maintainer, or 30 days after a withdrawal; the
             # app cannot see that list, so an author's linked item can carry one), and a published
@@ -505,7 +528,7 @@ def evaluate(issue, entries, ledger=None, *, generation=1):
             # account's live entry carried along unchanged is not refused: like an own unchanged
             # entry it is left as it is, and the receipt names it as already in the library
             # (audit 2026-12-06, R1-3).
-            if draft["id"] in ledger.get("removed", ()):
+            if draft["id"] in removed:
                 refused.append({"id": draft["id"], "reason": "removed"})
                 continue
             current = entries.get(draft["id"])
@@ -528,24 +551,13 @@ def evaluate(issue, entries, ledger=None, *, generation=1):
                     withdrawn.append(draft["id"])
                     continue
                 if all(current[key] == draft[key] for key in FIELDS) and current["license"] == data["license"]:
-                    unchanged.add(draft["id"])
+                    kept.append(draft["id"])
                     continue
                 if current["issue"] != issue["number"] and current["revision"] != base:
                     raise Invalid("Update conflict. Refresh the community library and review the latest source revision.")
             elif base is not None:
                 raise Invalid("The base revision does not exist.")
             validate(draft)
-            candidates.append(draft)
-        if candidates and published_on(ledger, author["id"], timestamp[:10]) >= MAX_ACCOUNT_DAILY:
-            return {"status": "failed", "reason": DAILY_LIMIT,
-                    "detail": f"This account has published {MAX_ACCOUNT_DAILY} submissions today. Edit this Issue again tomorrow."}, entries
-        # The same text twice is published once: the first stays and a later one is named in the
-        # receipt and left out. Links to a left-out new item point at the first; a left-out
-        # revision keeps the published version, so links to it stay.
-        twins = repeats(candidates, entries, author)
-        changed, skipped = [], []
-        for draft in candidates:
-            current = entries.get(draft["id"])
             twin = twins.get(draft["id"])
             if twin is not None:
                 skipped.append({"id": draft["id"], "same_as": twin["id"], "author": twin["author"]["login"],
@@ -557,18 +569,10 @@ def evaluate(issue, entries, ledger=None, *, generation=1):
             validate(published, published=True)
             revised[draft["id"]] = published
             changed.append(draft["id"])
-        kept = [draft["id"] for draft in data["items"] if draft["id"] in unchanged or draft["id"] in changed]
-        redirect = {entry["id"]: entry["same_as"] for entry in skipped if not entry["revision"]}
-        # A link to a refused ID that is not in the library (a removed one) is dropped, as the purge
-        # dropped it from the published entries; a refused ID of another account stays linkable.
-        gone = {entry["id"] for entry in refused if entry["id"] not in revised}
-        for identifier in changed:
-            item = revised[identifier]
-            links = list(dict.fromkeys(redirect.get(link, link) for link in item["links"]
-                                       if link not in gone))
-            if links != item["links"]:
-                revised[identifier] = dict(item, links=links)
-                validate(revised[identifier], published=True)
+            kept.append(draft["id"])
+        if changed and published_on(ledger, author["id"], timestamp[:10]) >= MAX_ACCOUNT_DAILY:
+            return {"status": "failed", "reason": DAILY_LIMIT,
+                    "detail": f"This account has published {MAX_ACCOUNT_DAILY} submissions today. Edit this Issue again tomorrow."}, entries
         validate_links(revised)
         if changed:
             validate_capacity(entries, revised, author["id"], generation)

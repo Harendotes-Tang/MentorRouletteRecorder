@@ -172,6 +172,30 @@ public sealed class MutationErrorCompatibilityTests
         Assert.Single(revisions.Items);
     }
 
+    [Fact]
+    public void CancellationRejectsEntryFactsOnCreateAndCorrectionWithoutWriting()
+    {
+        using var fixture = new Fixture();
+        var expected = new ExpectedError(ErrorCodes.BadRequest,
+            "进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。", "result", "CANCELLED_BEFORE_ENTRY");
+        var cancelled = ValidCreate() with { Result = RunResult.CancelledBeforeEntry };
+        AssertRejected(fixture, () => fixture.Service.CreateManualRun(cancelled), expected);
+        AssertRejected(fixture, () => fixture.Service.CreateManualRun(
+            cancelled with { EnteredAtUtc = null, JoinedInProgress = false }), expected);
+
+        var created = fixture.Service.CreateManualRun(ValidCreate());
+        var before = fixture.Runs.Get(created.RunId)!;
+        AssertRejected(fixture, () => fixture.Service.CorrectRun(new CorrectRunCommand(
+            Guid.NewGuid().ToString("D"), created.RunId, before.Revision, "修正结果",
+            new RunChangeSet
+            {
+                Specified = new HashSet<string>(StringComparer.Ordinal) { RunFields.Result },
+                Result = RunResult.CancelledBeforeEntry,
+            })), expected, "CorrectRun");
+        Assert.Equal(before, fixture.Runs.Get(created.RunId));
+        fixture.Service.CreateManualRun(cancelled with { EnteredAtUtc = null });
+    }
+
     private static CreateManualRunCommand ValidCreate() => new()
     {
         RequestId = Guid.NewGuid().ToString("D"),

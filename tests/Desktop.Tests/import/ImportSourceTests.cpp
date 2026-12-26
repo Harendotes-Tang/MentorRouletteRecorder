@@ -124,6 +124,47 @@ private Q_SLOTS:
         QCOMPARE(metadata.value("source_kind").toString(), QStringLiteral("PASTE"));
     }
 
+    void leavingABlankSourceTimeKeepsStandaloneUtcButClearingATimeRemovesIt()
+    {
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.importText(QStringLiteral("副本\n合成副本"));
+        const QString utc = QStringLiteral("2026-10-08T10:00:00Z");
+        const QString raw = QStringLiteral("2026-10-08 18:00:00");
+        const QJsonObject metadata{{"source_recorded_at", raw}, {"source_recorded_at_utc", utc}};
+        const QJsonArray candidates{
+            QJsonObject{{"source_recorded_at", ""}, {"source_recorded_at_utc", utc}},
+            QJsonObject{{"source_recorded_at", "   "}, {"source_recorded_at_utc", utc}},
+            QJsonObject{{"source_recorded_at", raw}, {"source_recorded_at_utc", utc}},
+            QJsonObject{{"import_metadata", metadata}, {"source_recorded_at_utc", utc}}};
+        answer(backend, previewCandidates(candidates));
+        // ImportRecordsDialog sends null when the source-time field loses focus empty.
+        const QVariantMap clearTime{{"source_recorded_at", QVariant()}};
+        controller.updateCandidate(0, clearTime);
+        controller.updateCandidate(1, clearTime);
+        QVERIFY(controller.previewValid());
+        for (int index : {2, 3}) {
+            controller.setCurrentRow(index);
+            QCOMPARE(controller.currentCandidate().value("source_recorded_at").toString(), raw);
+            controller.updateCandidate(index, clearTime);
+        }
+        QVERIFY(!controller.previewValid());
+        controller.revalidate();
+        const auto sent = sentRows(backend);
+        QCOMPARE(sent.size(), 4);
+        for (int index : {0, 1})
+            QCOMPARE(sent.at(index), candidates.at(index));
+        for (int index : {2, 3}) {
+            const auto row = sent.at(index).toObject();
+            QVERIFY(row.value("source_recorded_at").isNull());
+            QVERIFY(!row.contains("source_recorded_at_utc"));
+            const auto nested = row.value("import_metadata").toObject();
+            QVERIFY(!nested.contains("source_recorded_at"));
+            QVERIFY(!nested.contains("source_recorded_at_utc"));
+        }
+    }
+
     // 显示时区: a chosen zone becomes the default source zone (its offset now); a zone
     // the player picked in the dialog is never moved, and nothing else is sent.
     void sourceZoneDefaultsToTheDisplayTimeZone()

@@ -114,6 +114,54 @@ private Q_SLOTS:
         QVERIFY(controller.actionLabel() != QStringLiteral("状态未确认"));
     }
 
+    void exhaustedProfileCannotStartFromCachedStatus_data()
+    {
+        QTest::addColumn<QString>("profile");
+        QTest::addColumn<QString>("command");
+        QTest::newRow("formal") << QStringLiteral("VERIFIED") << QStringLiteral("StartCapture");
+        QTest::newRow("validation") << QStringLiteral("UNSUPPORTED_BUILD") << QStringLiteral("StartCaptureValidation");
+    }
+
+    void exhaustedProfileCannotStartFromCachedStatus()
+    {
+        QFETCH(QString, profile);
+        QFETCH(QString, command);
+        RecordingBackend backend;
+        CaptureHost host;
+        host.profile = profile;
+        host.setCandidateEnabled(false);
+        mr::CaptureValidationController controller(&host);
+        controller.setBackend(&backend);
+        controller.refreshProfile();
+        backend.last().reply->succeed({{"status", profile}});
+        controller.refreshStatusSnapshot();
+        backend.last().reply->succeed({{"state", "IDLE"}});
+        QVERIFY(controller.actionEnabled());
+        for (int round = 0; round < 6; ++round) {
+            controller.refreshProfile();
+            backend.last().reply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("timeout"));
+            controller.refreshStatusSnapshot();
+            backend.last().reply->succeed({{"state", "IDLE"}});
+        }
+        QCOMPARE(controller.actionLabel(), QStringLiteral("状态未确认"));
+        QVERIFY(!controller.actionEnabled());
+        controller.toggle();
+        QCOMPARE(count(backend, "StartCapture"), 0);
+        QCOMPARE(count(backend, "StartCaptureValidation"), 0);
+        host.setFormalCapturing(true);
+        QVERIFY(controller.actionEnabled());
+        QCOMPARE(controller.actionLabel(), QStringLiteral("停止捕获"));
+        controller.toggle();
+        QCOMPARE(backend.last().type, QStringLiteral("StopCapture"));
+        backend.last().reply->succeed({{"state", "STOPPED"}});
+        QVERIFY(!controller.actionEnabled());
+        controller.refreshProfile();
+        backend.last().reply->succeed({{"status", profile}});
+        QVERIFY(controller.actionEnabled());
+        controller.toggle();
+        QCOMPARE(backend.last().type, command);
+    }
+
     void activeLegacyTraceRetainsItsStopPrecedence()
     {
         RecordingBackend backend;

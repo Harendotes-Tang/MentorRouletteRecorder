@@ -4863,6 +4863,11 @@ SHA256：%3</translation>
         <translation>マッチ時刻を突入時刻より後にすることはできません。</translation>
     </message>
     <message>
+        <source>进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。</source>
+        <comment>mutation.cancellation_with_entry</comment>
+        <translation>結果が「突入前に取り消し」の場合は、突入時刻を消去して参加形態を「不明」にするか、結果を変更してください。</translation>
+    </message>
+    <message>
         <source>未做任何修改，不会写入修订记录。</source>
         <comment>mutation.no_changes</comment>
         <translation>変更がないため、リビジョンは記録しません。</translation>
@@ -14008,8 +14013,8 @@ SHA256：%3</translation>
         <translation>終了日</translation>
     </message>
     <message>
-        <source>进本前取消：进本与结束时间可留空。</source>
-        <translation>突入前に取り消し：突入時刻と終了時刻は空欄で構いません。</translation>
+        <source>进本前取消时，请留空进本时间，并在第 1 步将进入方式设为“不清楚”。结束时间可留空。</source>
+        <translation>「突入前に取り消し」の場合は突入時刻を空欄にし、ステップ 1 で「参加形態」を「不明」にしてください。終了時刻は任意です。</translation>
     </message>
     <message>
         <source>跨天？</source>

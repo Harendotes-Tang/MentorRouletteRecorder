@@ -229,7 +229,7 @@ public static class FixtureReplayRunner
             .Select(id => runs.Get(id)!)
             .OrderBy(run => run.CreatedAtUtc)
             .ToArray();
-        var statistics = new StatisticsRepository(database, settings, jobs, duties).GetDashboard();
+        var statistics = new StatisticsRepository(database, settings, jobs, duties, clock).GetDashboard();
         return new FixtureReplayResult(
             fixture.FixtureId,
             fixture.Sha256,

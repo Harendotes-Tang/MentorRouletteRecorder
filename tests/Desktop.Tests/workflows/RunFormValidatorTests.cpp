@@ -433,6 +433,15 @@ ApplicationWindow {
                     .value(QStringLiteral("ok"))
                     .toBool());
 
+        for (bool joined : {false, true}) {
+            cancelled.insert(QStringLiteral("entry"), joined);
+            QCOMPARE(validationCode(cancelled), QStringLiteral("ERR_BAD_REQUEST"));
+            QVERIFY(sentence(cancelled).contains(QStringLiteral("进本前取消")));
+        }
+        cancelled.remove(QStringLiteral("entry"));
+        cancelled.insert(QStringLiteral("entered"), QStringLiteral("20:00:30"));
+        QCOMPARE(validationCode(cancelled), QStringLiteral("ERR_BAD_REQUEST"));
+
         // A COMPLETED run may have no end time either; its duration is then unknown.
         QVariantMap noEnd = baseForm();
         noEnd.insert(QStringLiteral("ended"), QString());

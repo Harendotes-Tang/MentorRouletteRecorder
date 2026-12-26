@@ -209,17 +209,10 @@ $code = 0
 
 # Block all five Collector network features in .NET and Qt tests (docs/privacy-boundary.md §8).
 # Restore the caller's environment even when reading the CTest plan throws.
-$previousSharedFetch = $env:MR_DISABLE_SHARED_FETCH
-$previousOnlineSpeech = $env:MR_DISABLE_ONLINE_SPEECH
-$previousUpdateCheck = $env:MR_DISABLE_UPDATE_CHECK
-$previousDutyCommunity = $env:MR_DISABLE_DUTY_COMMUNITY
-$previousMentorPool = $env:MR_DISABLE_MENTOR_POOL
+. (Join-Path $PSScriptRoot 'test-network.ps1')
+$previousNetworkSettings = @{}
 try {
-$env:MR_DISABLE_SHARED_FETCH = '1'
-$env:MR_DISABLE_ONLINE_SPEECH = '1'
-$env:MR_DISABLE_UPDATE_CHECK = '1'
-$env:MR_DISABLE_DUTY_COMMUNITY = '1'
-$env:MR_DISABLE_MENTOR_POOL = '1'
+Disable-CollectorNetworkForTests $previousNetworkSettings
 
 # An elevated (split-token) terminal: an elevated Collector uses only this account's own default data folder and
 # refuses to start - exit code 3 - with any other (docs/privacy-boundary.md section 4.4). The test run points
@@ -613,40 +606,7 @@ else {
 
 }
 finally {
-    if ($null -eq $previousSharedFetch) {
-        Remove-Item Env:\MR_DISABLE_SHARED_FETCH -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:MR_DISABLE_SHARED_FETCH = $previousSharedFetch
-    }
-
-    if ($null -eq $previousOnlineSpeech) {
-        Remove-Item Env:\MR_DISABLE_ONLINE_SPEECH -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:MR_DISABLE_ONLINE_SPEECH = $previousOnlineSpeech
-    }
-
-    if ($null -eq $previousUpdateCheck) {
-        Remove-Item Env:\MR_DISABLE_UPDATE_CHECK -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:MR_DISABLE_UPDATE_CHECK = $previousUpdateCheck
-    }
-
-    if ($null -eq $previousMentorPool) {
-        Remove-Item Env:\MR_DISABLE_MENTOR_POOL -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:MR_DISABLE_MENTOR_POOL = $previousMentorPool
-    }
-
-    if ($null -eq $previousDutyCommunity) {
-        Remove-Item Env:\MR_DISABLE_DUTY_COMMUNITY -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:MR_DISABLE_DUTY_COMMUNITY = $previousDutyCommunity
-    }
+    Restore-CollectorNetworkSettings $previousNetworkSettings
 }
 
 Write-Head '结论 / Result'

@@ -72,6 +72,7 @@ public sealed partial class LiveProtocolPipeline
     private bool _identityStatsOwed;
     // The connection of the message a run is being matched from, while the parser is at it.
     private (string? Key, DecodedTcpStream? Stream) _matchingConnection;
+    private (string? Key, DecodedTcpStream? Stream) _queueConnection;
 
     /// <summary>Raised for the log; see <see cref="CharacterIdentityNote"/>.</summary>
     public event Action<CharacterIdentityNote>? CharacterIdentityNoted;
@@ -390,7 +391,12 @@ public sealed partial class LiveProtocolPipeline
                 : null;
         }
 
-        var (connection, stream) = _matchingConnection;
+        // An inferred run opens and enters in the same step. The zone (or late territory)
+        // confirms the request, but only the request says whose run it is. A real announcement
+        // opens in MentorMatched and keeps its own connection.
+        var (connection, stream) = _processor?.Machine is { MatchFromQueue: true, State: RunState.EnteredDuty }
+            ? _queueConnection
+            : _matchingConnection;
         string? digest = null;
         if (stream is not null)
         {

@@ -88,18 +88,6 @@ if ($null -ne $Result) { $Result.Value = $null }
 # output. Failure to set it is not fatal.
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
-# Shared-calibration kill switch (docs/privacy-boundary.md section 8.2): nothing verification
-# starts - tests, the probe Collector, the doctor run - may download anything. Set process-wide
-# so every child inherits it.
-$env:MR_DISABLE_SHARED_FETCH = '1'
-# Duty-community kill switch (docs/privacy-boundary.md section 8.7), for the fourth request class.
-$env:MR_DISABLE_DUTY_COMMUNITY = '1'
-$env:MR_DISABLE_MENTOR_POOL = '1'
-# Online-speech kill switch (docs/privacy-boundary.md section 8.3), for the second request class.
-$env:MR_DISABLE_ONLINE_SPEECH = '1'
-# Update-check kill switch (docs/privacy-boundary.md section 8.4), for the third request class.
-$env:MR_DISABLE_UPDATE_CHECK = '1'
-
 $RepoRoot   = Split-Path -Parent $PSScriptRoot
 # The tree build.ps1 / test.ps1 / package.ps1 work in; the payload scan below must look there.
 # -Distribution resolves it as build.ps1 does: build-distribution\ by default, never build\ (RV5-2).
@@ -162,6 +150,11 @@ function Resolve-Python {
     if (-not $python) { $python = Get-Command 'python3' -ErrorAction SilentlyContinue }
     return $python
 }
+
+. (Join-Path $PSScriptRoot 'test-network.ps1')
+$previousNetworkSettings = @{}
+try {
+Disable-CollectorNetworkForTests $previousNetworkSettings
 
 # --------------------------------------------------- 1. no leftover processes -----
 Write-Head '环境自检 / Environment preflight'
@@ -695,3 +688,7 @@ if ($failures.Count -eq 0) {
 
 Write-Host ('  失败: {0}' -f ($failures -join ', ')) -ForegroundColor Red
 exit 1
+}
+finally {
+    Restore-CollectorNetworkSettings $previousNetworkSettings
+}

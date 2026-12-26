@@ -141,17 +141,6 @@ MotionDialog {
     property var runData: null
     property bool editMode: false
     readonly property bool canUseEditTarget: !editMode || (!!runData && Runtime.app.recovery.identityVerified)
-    property string externalErrorText: ""
-    /// The code of the failure written to externalErrorText next; set first.
-    property string externalErrorCode: ""
-    /// The run that failure names ("" for a creation); set first as well, so a
-    /// correction's refusal for another record is not taken as this form's
-    /// (review DT3-X1).
-    property string externalErrorRunId: ""
-    /// That failure is of a request that never left the Desktop - no
-    /// connection, a refused write - so it cannot have been saved (review
-    /// V4-1); set first as well.
-    property bool externalErrorNeverSent: false
     // Compatibility properties project the non-visual submission owner.
     property alias awaitingRetry: submission.awaitingRetry
     property alias lastSubmission: submission.lastSubmission
@@ -244,8 +233,8 @@ MotionDialog {
         return line === estimateNote || line === estimateNoteTranslated
     }
     // A zone change rewrites the same instant, which replaces no estimate (followDisplayTimeZone).
-    onEnteredDateChanged: { if (!dialog.rezoning) dialog.dropReplacedEstimate(); dialog.rememberTypedInstants() }
-    onEnteredTimeChanged: { if (!dialog.rezoning) dialog.dropReplacedEstimate(); dialog.rememberTypedInstants() }
+    onEnteredDateChanged: { if (!dialog.rezoning) dialog.updateEntryEstimate(); dialog.rememberTypedInstants() }
+    onEnteredTimeChanged: { if (!dialog.rezoning) dialog.updateEntryEstimate(); dialog.rememberTypedInstants() }
     /// 跨天: shows the separate 进本日期 / 结束日期 fields even while they
     /// equal 日期. They show on their own whenever they differ.
     property bool dayFieldsOpen: false
@@ -441,7 +430,9 @@ MotionDialog {
         target: dialog.imageStore
         ignoreUnknownSignals: true
         function onImagesChanged(runId) {
-            if (!dialog.editingActive || !dialog.editMode || !dialog.runData || dialog.runData.run_id !== runId)
+            // A creation already has a run ID while its images are being saved.
+            const target = dialog.editMode ? submission.recordId : dialog.savedRunId
+            if (!dialog.editingActive || !target || target !== runId)
                 return
             dialog.existingImages = dialog.imageStore.imagesFor(runId)
             const present = dialog.existingImages.map(function(row) { return row.path })
@@ -537,11 +528,12 @@ MotionDialog {
             ended: dialog.canonicalTime(dialog.endedTime),
             utc_times: dialog.resolvedTimestamps(),
             result: dialog.resultCode,
-            // duty_name + content_id / job_name decide whether the field changed; the
+            // Both names and IDs decide whether the field changed; the
             // *_label pair is what the 修改前后对比 table shows (RunFormValidator::diff).
             duty_name: dialog.selectedDutyName(),
             content_id: (dialog.lookupByIndex(dialog.dutyOptionList, dialog.dutyIndex) || {}).content_id,
             job_name: dialog.selectedJobName(),
+            job_id: (dialog.lookupByIndex(dialog.jobOptionList, dialog.jobIndex) || {}).job_id,
             duty_label: dialog.selectedDutyLabel(),
             job_label: dialog.selectedJobLabel(),
             contributes: dialog.contributesToGoal,
@@ -564,6 +556,7 @@ MotionDialog {
         duty_name: runData.duty_name || dialog.unknownDutyValue,
         content_id: runData.content_id,
         job_name: runData.job_name || dialog.unknownJobValue,
+        job_id: runData.job_id,
         duty_label: Theme.dutyChoiceLabel(runData) || qsTr("未知副本"),
         job_label: Theme.jobName(runData) || qsTr("未知"),
         contributes: !!runData.contributes_to_goal,
@@ -945,11 +938,15 @@ MotionDialog {
         }
     }
 
-    function dropReplacedEstimate() {
-        if (!estimatedEntry || enteredDate + " " + canonicalTime(enteredTime) === estimatedEntryAt)
+    function updateEntryEstimate() {
+        const entry = enteredDate + " " + canonicalTime(enteredTime)
+        if (estimatedEntry && entry === estimatedEntryAt)
             return
-        estimatedEntry = false
-        estimatedEntryAt = ""
+        // Restoring the saved time must restore the estimate before the next
+        // date change, so setMatchedDate can move it with the match again.
+        estimatedEntry = savedEstimate && fieldUtc(enteredDate, enteredTime, "entered_at_utc") === runData.entered_at_utc
+        estimatedEntryAt = estimatedEntry ? entry : ""
+        if (estimatedEntry) return
         if (estimateNoted) {
             noteText = noteText.split("\n").filter(function(line) { return !isEstimateNote(line) })
                                .join("\n")
@@ -1055,6 +1052,10 @@ MotionDialog {
     /// The record's (Chinese) name of the chosen job: a value, never shown as is.
     function selectedJobName() {
         const job = lookupByIndex(jobOptionList, jobIndex)
+        // A correction sends only the ID. An imported name may disagree
+        // with the catalogue even when the selected ID is unchanged.
+        if (editMode && runData && job && job.job_id === runData.job_id)
+            return runData.job_name || dialog.unknownJobValue
         return job ? (job.job_name || dialog.unknownJobValue) : dialog.unknownJobValue
     }
 
@@ -1131,10 +1132,6 @@ MotionDialog {
         jobIndex = 0
         errorText = ""
         errorCode = ""
-        externalErrorCode = ""
-        externalErrorRunId = ""
-        externalErrorNeverSent = false
-        externalErrorText = ""
         submission.resetSession()
         estimatedEntry = false
         estimatedEntryAt = ""
@@ -1148,6 +1145,12 @@ MotionDialog {
         rememberTypedInstants()
         showEditor()
     }
+
+    // Recovered runs can lack a duration despite a measured entry. Only an
+    // unknown duration with entry = match represents a saved estimate.
+    readonly property bool savedEstimate: editMode && !!runData && !!runData.entered_at_utc
+        && runData.entered_at_utc === runData.matched_at_utc
+        && (runData.duration_ms === null || runData.duration_ms === undefined)
 
     function openForRun(run) {
         importedResultSelected = false
@@ -1176,13 +1179,9 @@ MotionDialog {
         jobIndex = optionIndex(jobOptionList, "job_id", run.job_id)
         errorText = ""
         errorCode = ""
-        externalErrorCode = ""
-        externalErrorRunId = ""
-        externalErrorNeverSent = false
-        externalErrorText = ""
         submission.resetSession()
-        estimatedEntry = false
-        estimatedEntryAt = ""
+        estimatedEntry = savedEstimate
+        estimatedEntryAt = estimatedEntry ? enteredDate + " " + canonicalTime(enteredTime) : ""
         estimateNoted = false
         showTimeDetails = false
         resetWizard()
@@ -1273,17 +1272,7 @@ MotionDialog {
         const endedUtc = times.ended
         const durationUnchanged = editMode && runData
                 && enteredUtc === runData.entered_at_utc && endedUtc === runData.ended_at_utc
-        // A saved unknown duration stays unknown while its entry time is kept:
-        // editing the end of an estimated run must not count queue time. A real
-        // entry time restores the calculation. Only an entry estimated from the
-        // match (entry = match) is such an estimate; a measured entry - a run
-        // recovered after a crash, ended at the restart - gets its duration once
-        // the real end is filled in (review L1-4). Qt can expose a null QVariant
-        // as either null or undefined in QML; retain both forms.
-        const unknownDurationRetained = editMode && runData && (runData.duration_ms === null || runData.duration_ms === undefined)
-                && enteredUtc && enteredUtc === runData.entered_at_utc
-                && runData.entered_at_utc === runData.matched_at_utc
-        const durationMs = estimatedEntry || unknownDurationRetained ? null
+        const durationMs = estimatedEntry ? null
                 : durationUnchanged ? runData.duration_ms : enteredUtc && endedUtc
                 ? Math.max(0, new Date(endedUtc) - new Date(enteredUtc))
                 : null
@@ -1424,20 +1413,8 @@ MotionDialog {
     /// Preserve the shell's reply ownership and acceptance surface.
     function ownsReply(runId) { return submission.ownsReply(runId) }
     function acceptSubmission(runId) { return submission.acceptSubmission(runId) }
-
-    onExternalErrorTextChanged: {
-        if (externalErrorText.length === 0)
-            return
-        const text = externalErrorText
-        const code = externalErrorCode
-        const neverSent = externalErrorNeverSent
-        const runId = externalErrorRunId
-        // Drain this inbox even when it belongs to a previous form session.
-        externalErrorText = ""
-        externalErrorCode = ""
-        externalErrorRunId = ""
-        externalErrorNeverSent = false
-        submission.rejectSubmission(runId, code, text, neverSent)
+    function rejectSubmission(runId, code, text, neverSent, uncertain) {
+        submission.rejectSubmission(runId, code, text, neverSent, uncertain)
     }
 
     /// Every field the validator and the Collector can refuse - reason, dates,

@@ -114,7 +114,7 @@ private Q_SLOTS:
                  QStringLiteral("dutyMainScenario"));
         QCOMPARE(bucket(special, QString::fromUtf8("其他副本")).value("color_token").toString(),
                  QStringLiteral("dutyOther"));
-        // What lists a segment's runs in 历史记录: its category, or for 主线副本 the
+        // What lists a segment's runs in 历史记录: its category, or for named special groups the
         // member duties that were cleared. With no 极神 among the trials the
         // category is exact for them too. 未识别 and 其他副本 name nothing a
         // filter can say, and neither does a segment nothing was cleared in.
@@ -124,9 +124,31 @@ private Q_SLOTS:
         QVERIFY(history(categories, "极神").isEmpty());
         QVERIFY(history(categories, "未识别").isEmpty());
         QCOMPARE(history(special, "主线副本"), byContent({15, 16, 830}));
-        QCOMPARE(history(special, "行会令"), byCategory("行会令"));
+        QCOMPARE(history(special, "行会令"), byContent({42}));
         QVERIFY(history(special, "其他副本").isEmpty());
         QVERIFY(history(special, "未识别").isEmpty());
+    }
+
+    void guildhestHistoryUsesTheSameIdentitiesAsTheSpecialChart()
+    {
+        StatisticsBackend backend;
+        backend.rows = {duty(42, QStringLiteral("四人迷宫"), 3), duty(32, QStringLiteral("行会令"), 7),
+                        duty(43, QStringLiteral("行会令"), 0)};
+        mr::AppController app(&backend, nullptr);
+        app.setRecordRegion(QStringLiteral("CN"));
+        app.dungeons()->reload();
+        QTRY_COMPARE(app.dungeons()->totalCompletedCount(), 10);
+        const auto special = app.dungeons()->specialDutyBreakdown();
+        QCOMPARE(count(special, "行会令"), 3);
+        QCOMPARE(count(app.dungeons()->categoryBreakdown(), "行会令"), 7);
+        QCOMPARE(history(app.dungeons()->categoryBreakdown(), "行会令"), byCategory("行会令"));
+        app.showHistoryForCompletions(history(special, "行会令"));
+        QCOMPARE(app.currentPage(), 1);
+        const auto filter = app.historyFilter();
+        QCOMPARE(filter.value("content_id").toList(), QVariantList{42});
+        QCOMPARE(filter.value("result").toList(), QVariantList{QStringLiteral("COMPLETED")});
+        QCOMPARE(filter.value("region").toString(), QStringLiteral("CN"));
+        QVERIFY(!filter.contains("duty_category"));
     }
 
     void specialClassificationUsesCatalogueRatherThanMutableNamesOrRouletteIds()

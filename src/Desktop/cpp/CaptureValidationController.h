@@ -120,6 +120,12 @@ Q_SIGNALS:
     void mutationFailed(const QString &code, const QString &message);
 
 private:
+    enum class Action : quint8 {
+        CancelWait, StopValidation, Stopping, StopCapture, Unconfirmed, Loading,
+        StartCandidate, StartCapture, StartValidation
+    };
+    Action captureAction() const;
+    bool canPerform(Action action) const;
     void startValidation(bool switchFromUnsupported = false, bool identityProbe = false);
     void stopValidation();
     void startFormalCapture(const QString &adapterId);

@@ -574,16 +574,9 @@ if ($LASTEXITCODE -ne 0) {{ throw 'MSBuild property evaluation failed' }}
 
     def test_verify_test_and_the_package_probes_set_every_network_kill_switch(self):
         scripts = REPO / "scripts"
-        verify = (scripts / "verify.ps1").read_text(encoding="utf-8-sig")
-        self.assertEqual(self.KILL_SWITCHES,
-                         set(re.findall(r"^\$env:(MR_DISABLE_\w+)\s*=\s*'1'", verify, re.M)))
-
-        test = (scripts / "test.ps1").read_text(encoding="utf-8-sig")
-        self.assertEqual(self.KILL_SWITCHES,
-                         set(re.findall(r"^\$env:(MR_DISABLE_\w+)\s*=\s*'1'", test, re.M)))
-        # test.ps1 gives the caller's value back before it exits.
-        self.assertEqual(self.KILL_SWITCHES,
-                         set(re.findall(r"Remove-Item Env:\\(MR_DISABLE_\w+)", test)))
+        # test_verify_summary exercises both scripts' effective environment and restoration.
+        network = (scripts / "test-network.ps1").read_text(encoding="utf-8-sig")
+        self.assertEqual(self.KILL_SWITCHES, set(re.findall(r"'(MR_DISABLE_\w+)'", network)))
 
         probes = self.run_package_statements("""
 $found = [ordered]@{}

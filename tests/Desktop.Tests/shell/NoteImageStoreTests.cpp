@@ -34,6 +34,9 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <utility>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace {
 
@@ -525,6 +528,36 @@ private Q_SLOTS:
         QCOMPARE(retry.value(QStringLiteral("added")).toStringList(), QStringList({first, second}));
         QCOMPARE(fixture.store.imagesFor(kRunId()).size(), 2);
     }
+
+#ifdef Q_OS_WIN
+    void partialRollbackReportsOnlyTheSourceOfTheLockedCopy()
+    {
+        StoreFixture fixture;
+        QSignalSpy changed(&fixture.store, &mr::NoteImageStore::imagesChanged);
+        const QString first = fixture.picture(QStringLiteral("one.png"));
+        const QString second = fixture.picture(QStringLiteral("two.png"), Qt::blue);
+        const QString third = fixture.picture(QStringLiteral("three.png"), Qt::green);
+        HANDLE lock = INVALID_HANDLE_VALUE;
+        const auto release = qScopeGuard([&] { if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock); });
+        fixture.store.setCopyFunctionForTesting([&](const QString &source, const QString &target) {
+            if (source == third || !QFile::copy(source, target))
+                return false;
+            if (source == second)
+                lock = CreateFileW(reinterpret_cast<LPCWSTR>(target.utf16()), GENERIC_READ,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+            return true;
+        });
+        const QVariantMap result = fixture.store.commit(kRunId(), {first, second, third}, {});
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        QVERIFY(!result.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(result.value(QStringLiteral("added")).toStringList(), QStringList{second});
+        QCOMPARE(fixture.store.imagesFor(kRunId()).size(), 1);
+        QCOMPARE(changed.count(), 1);
+        fixture.store.setCopyFunctionForTesting({});
+        QVERIFY(fixture.store.commit(kRunId(), {first, third}, {}).value(QStringLiteral("ok")).toBool());
+        QCOMPARE(fixture.store.imagesFor(kRunId()).size(), 3);
+    }
+#endif
 
     void aDeclaredCanvasBeyondTheCapIsRefusedBeforeDecoding()
     {

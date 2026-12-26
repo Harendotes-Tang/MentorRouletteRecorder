@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Decoded;
 using MentorRecorder.Collector.Protocol.Pipeline;
@@ -56,6 +57,33 @@ public abstract class LivePipelineTestBase
             opcode,
             payload,
             "synthetic-connection");
+
+    protected static ProfileSelection MatchSourceSelection(bool fromQueue)
+    {
+        var original = SyntheticProfile.Select();
+        var profile = original.Profile! with
+        {
+            MatchWindow = fromQueue ? TimeSpan.FromHours(1) : original.Profile!.MatchWindow,
+            Messages = original.Profile!.Messages.Select(message => message.Name switch
+            {
+                "CONTENT_FINDER_POP" => message with
+                {
+                    Direction = fromQueue ? PacketDirection.ClientToServer : PacketDirection.ServerToClient,
+                },
+                "ZONE_INITIALIZATION" when fromQueue => message with
+                {
+                    Fields = message.Fields.Where(field => field.Name != "is_duty_instance").ToArray(),
+                },
+                _ => message,
+            }).ToArray(),
+        };
+        return original with
+        {
+            Region = Region.Cn,
+            Profile = profile,
+            Binding = original.Binding with { MatchFromQueue = profile.MatchFromQueue },
+        };
+    }
 
     protected static DecodedMessage PopMessage(long monoMs)
     {

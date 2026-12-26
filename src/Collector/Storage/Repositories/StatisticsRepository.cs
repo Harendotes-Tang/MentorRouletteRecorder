@@ -654,8 +654,10 @@ public sealed class StatisticsRepository
     /// correction reaches the second half for one; every completion is then an attempt, and the
     /// completion rate cannot exceed 1 (audit 2026-11-03 D1-2).
     /// </summary>
-    private static bool IsAttempt(StatRow row) => row.EnteredAtUtc is not null
-        || row.Result is not (RunResult.Unknown or RunResult.CancelledBeforeEntry);
+    private static bool IsAttempt(StatRow row) =>
+        // A legacy cancellation can still carry a stale entry timestamp.
+        row.Result != RunResult.CancelledBeforeEntry &&
+        (row.EnteredAtUtc is not null || row.Result != RunResult.Unknown);
 
     /// <summary>An attempt whose duty was already under way when the player entered it.</summary>
     private static bool JoinedInProgress(StatRow row) => IsAttempt(row) && row.JoinedInProgress == true;

@@ -243,7 +243,7 @@ public static class DecodedReplayRunner
             transitions,
             machine.State,
             finalRuns,
-            new StatisticsRepository(database, settings, jobs, duties).GetDashboard(),
+            new StatisticsRepository(database, settings, jobs, duties, clock).GetDashboard(),
             new ReplayWriteSummary(
                 processor.RunsCreated,
                 processor.RunsUpdated,

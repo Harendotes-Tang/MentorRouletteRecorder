@@ -272,8 +272,12 @@ void AppController::wireRecovery()
         m_statistics->setBaselineProfileId(0);
         // A reconnect may already have requested a summary under the previous
         // key. Replace that request once the new key has actually been installed.
-        connect(m_recovery, &RecoveryController::scopeChanged, this,
-                &AppController::refreshReflections, Qt::SingleShotConnection);
+        invalidateRecordedRegions();
+        connect(m_recovery, &RecoveryController::scopeChanged, this, [this] {
+            refreshReflections();
+            applyDefaultRecordRegion();
+            probeRecordedRegions();
+        }, Qt::SingleShotConnection);
         if (!m_reflectionSummary.isEmpty()) {
             m_reflectionSummary = {};
             Q_EMIT reflectionsChanged();
@@ -747,6 +751,8 @@ void AppController::onBackendConnectionChanged()
         return;
     }
 
+    if (m_disconnectAdopted)
+        applyDefaultRecordRegion();
     m_disconnectAdopted = false;
     m_reusedConnectFailures = 0;
     m_reusedVacantRelaunch = false;
@@ -800,6 +806,8 @@ void AppController::superviseFailedConnect()
 
 void AppController::clearForDisconnect()
 {
+    // Keep the dashboard visible offline, but never reuse its restriction on reconnect.
+    invalidateRecordedRegions();
     m_collectorStatus = QJsonObject();
     m_captureAnswerAtUtc = QDateTime();
     m_currentRun = QJsonObject();
@@ -1707,15 +1715,21 @@ void AppController::dismissCharacterRegistration(int identityId)
     Q_EMIT characterIdentitiesChanged();
 }
 
+void AppController::invalidateRecordedRegions()
+{
+    ++m_recordedRegionsProbe;
+    m_recordedRegions.clear();
+    m_recordedRegionsInvalid = true;
+}
+
 void AppController::applyDefaultRecordRegion()
 {
     if (!m_settings || recordRegionPicked(*m_settings))
         return;
     QString region; // every region
-    if (m_recordedRegionsKnown && !m_recordedRegions.isEmpty()) {
-        if (m_recordedRegions.size() == 1)
-            region = m_recordedRegions.first();
-    } else if (m_recordedRegionsKnown || !m_recordedRegionsReadFailed) {
+    if (m_recordedRegions.size() == 1) {
+        region = m_recordedRegions.first();
+    } else if (m_recordedRegions.isEmpty() && !m_recordedRegionsInvalid) {
         // Nothing recorded, or nothing read yet: the interface language's region. A read
         // that failed leaves the records unknown, not absent, so it keeps every region
         // rather than a guess that could hide all of them (review 2026-11-20 I1-1).
@@ -1748,21 +1762,19 @@ void AppController::probeRecordedRegions(int attempt)
                 // A guess from part of the records could hide the rest: nothing is taken
                 // from this round. Until a read answers, every region is shown, and the
                 // read is tried again; a newer probe supersedes the retry.
-                if (!m_recordedRegionsKnown && !m_recordedRegionsReadFailed) {
-                    m_recordedRegionsReadFailed = true;
-                    applyDefaultRecordRegion();
-                }
+                invalidateRecordedRegions();
                 if (attempt + 1 < kRecordedRegionsProbeAttempts) {
-                    QTimer::singleShot(kRecordedRegionsRetryMs, this, [this, generation, attempt] {
-                        if (generation == m_recordedRegionsProbe)
+                    QTimer::singleShot(kRecordedRegionsRetryMs, this, [this, retry = m_recordedRegionsProbe, attempt] {
+                        if (retry == m_recordedRegionsProbe)
                             probeRecordedRegions(attempt + 1);
                     });
                 }
+                applyDefaultRecordRegion();
                 return;
             }
             probe->recorded.sort();
             m_recordedRegions = probe->recorded;
-            m_recordedRegionsKnown = true;
+            m_recordedRegionsInvalid = false;
             applyDefaultRecordRegion();
         });
     }

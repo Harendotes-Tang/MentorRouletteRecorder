@@ -212,8 +212,10 @@ def reread_symbols(engine, image, result):
                 top = max(top, other['b'] + 1)
             elif other['y'] >= group['b']:
                 bottom = min(bottom, other['y'] - 1)
-            elif min(group['b'],other['b'])-max(group['y'],other['y']) < min(h,other['b']-other['y'])*.5:
-                safe = False  # Neighbouring lines have overlapping envelopes.
+            else:
+                # Even a fully enclosed detection (e.g. a delete mark between
+                # brackets) belongs to another field and cannot be cropped out.
+                safe = False
                 break
         if not safe or top > group['y'] or bottom < group['b']:
             continue

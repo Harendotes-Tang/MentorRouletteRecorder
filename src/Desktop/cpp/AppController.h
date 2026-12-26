@@ -953,8 +953,9 @@ Q_SIGNALS:
     /// of the request it sent itself (review DT3-X1). \a neverSent is true when
     /// the request never reached the Collector, so it cannot have been applied
     /// (BackendReply::neverSent; set for 新增 / 修正, review V4-1).
+    /// \a uncertain flags a lost response independently of the displayed error code.
     void mutationFailed(const QString &code, const QString &message, const QString &kind,
-                        const QString &runId, bool neverSent = false);
+                        const QString &runId, bool neverSent = false, bool uncertain = false);
     /// Emitted once a mutation is accepted. \a kind is "create", "correct",
     /// "delete", "restore", "undo" or "review"; "review" covers both 确认已复核
     /// and the 本次导随结果 answer, which travel the same audited CorrectRun
@@ -1066,6 +1067,7 @@ private:
     /// interface language's region only while nothing is recorded at all. A round with a
     /// failed read shows every region and is tried again (\a attempt counts the tries).
     void probeRecordedRegions(int attempt = 0);
+    void invalidateRecordedRegions();
     void applyDefaultRecordRegion();
     /// Adopt one accepted SetRunReflection response: selection, list, summary
     /// and the toast that says which of the two things just happened.
@@ -1133,12 +1135,10 @@ private:
     /// every callback fire (review finding M-1).
     QPointer<IBackend> m_backend;
     AppSettings *m_settings = nullptr;
-    /// The regions with at least one live record, as last read; unread until m_recordedRegionsKnown.
+    /// Regions with live records in the last complete read of the current database.
     QStringList m_recordedRegions;
-    bool m_recordedRegionsKnown = false;
-    /// A read of the recorded regions failed while none had answered yet: the default is
-    /// every region, not the interface language's guess (review 2026-11-20 I1-1).
-    bool m_recordedRegionsReadFailed = false;
+    /// A failed read or a change of database invalidates any earlier automatic restriction.
+    bool m_recordedRegionsInvalid = false;
     quint64 m_recordedRegionsProbe = 0;
     /// Identity ids belong to a single database. Sessions without settings keep the list in memory.
     QStringList m_dismissedRegistrations;

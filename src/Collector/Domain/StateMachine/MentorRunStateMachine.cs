@@ -135,6 +135,10 @@ public sealed partial class MentorRunStateMachine
     public bool HasParkedQueue(TimeSpan mono) =>
         _pendingQueue is { } pending && mono - pending.Mono <= _options.MatchWindow;
 
+    // An announcement may lapse and restore the very same request. Its original connection
+    // must survive that round trip, even though the announcement has a connection of its own.
+    internal ContentFinderPop? StandingRequest => _pendingQueue ?? _announcedRequest;
+
     /// <summary>
     /// How long the duty may take to load. An announced match has spent its queue already, so
     /// only the confirmation and the loading screen are left.

@@ -309,6 +309,11 @@ public sealed class StatisticsTests
             TestDatabase.Run(result: RunResult.Completed) with { JoinedInProgress = false },
             TestDatabase.Run(result: RunResult.Completed),
             TestDatabase.Run(result: RunResult.CancelledBeforeEntry) with { JoinedInProgress = true },
+            // Legacy contradictory facts remain stored but must not affect either denominator.
+            TestDatabase.Run(result: RunResult.CancelledBeforeEntry) with
+            {
+                EnteredAtUtc = fixture.Clock.UtcNow, JoinedInProgress = true,
+            },
             TestDatabase.Run(result: RunResult.Completed, softDeleted: true) with { JoinedInProgress = true });
 
         var result = new StatisticsRepository(fixture.Database, fixture.Settings()).GetDashboard();

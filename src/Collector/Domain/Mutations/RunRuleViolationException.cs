@@ -9,6 +9,7 @@ public enum RunRuleViolationKind
     NegativeDuration,
     NoChanges,
     MatchedAfterEnded,
+    CancellationWithEntry,
 }
 
 /// <summary>Domain property associated with a run-rule violation.</summary>
@@ -20,6 +21,7 @@ public enum RunRuleProperty
     EndedAtUtc,
     DurationMs,
     Changes,
+    Result,
 }
 
 /// <summary>

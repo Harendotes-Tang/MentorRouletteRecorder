@@ -209,6 +209,15 @@ class FetchEnglishRowsTests(unittest.TestCase):
         self.assertEqual("sample-version", api_version)
         self.assertEqual(64, len(digest))
 
+    def test_invalid_or_repeated_row_ids_cannot_replace_a_duty(self):
+        for pages in ([[1, True], []], [[1, 1], []], [[1, 2], [1]], [[-1]], [["1"]], [[1.5]]):
+            replies = [json.dumps({"version": "7.35", "rows": [{"row_id": key} for key in ids]})
+                       .encode("utf-8") for ids in pages]
+            with self.subTest(pages=pages), mock.patch.object(generate, "XIVAPI_PAGE_SIZE", 2), \
+                    mock.patch.object(generate, "http_get", side_effect=replies):
+                with self.assertRaisesRegex(ValueError, "invalid or repeated row"):
+                    generate.fetch_english_rows(self.raw_dir)
+
     def test_an_empty_page_ends_the_paging(self):
         self.serve(lambda page: generate.XIVAPI_PAGE_SIZE if page == 1 else 0)
 

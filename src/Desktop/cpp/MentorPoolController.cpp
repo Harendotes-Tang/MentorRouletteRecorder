@@ -11,8 +11,10 @@ MentorPoolController::MentorPoolController(IBackend *backend, QObject *parent)
     connect(&m_poll, &QTimer::timeout, this, [this] { send(QStringLiteral("browse"), true); });
     if (backend) {
         connect(backend, &IBackend::connectionChanged, this, [this] {
-            if (!m_region.isEmpty() && m_backend && m_backend->isConnected() && m_unavailable)
-                browse(m_region);
+            // send() also cancels polling and invalidates in-flight replies
+            // when disconnected. A closed view has no region to reload.
+            if (!m_backend || !m_backend->isConnected() || m_unavailable)
+                send(QStringLiteral("browse"));
         });
     }
 }
@@ -21,11 +23,18 @@ void MentorPoolController::browse(const QString &region)
 {
     if (m_region != region) {
         m_region = region;
-        m_snapshot.clear();
-        Q_EMIT snapshotChanged();
-        Q_EMIT dutiesChanged();
+        clearSnapshot();
     }
     send(QStringLiteral("browse"));
+}
+
+void MentorPoolController::clearSnapshot()
+{
+    if (m_snapshot.isEmpty())
+        return;
+    m_snapshot.clear();
+    Q_EMIT snapshotChanged();
+    Q_EMIT dutiesChanged();
 }
 
 void MentorPoolController::setOnline(bool online)
@@ -60,6 +69,8 @@ void MentorPoolController::send(const QString &action, bool polling)
     const auto serial = ++m_serial;
     m_unavailable = !m_backend || !m_backend->isConnected();
     m_busy = !polling && !m_unavailable;
+    if (m_unavailable)
+        clearSnapshot();
     Q_EMIT changed();
     if (m_unavailable)
         return;

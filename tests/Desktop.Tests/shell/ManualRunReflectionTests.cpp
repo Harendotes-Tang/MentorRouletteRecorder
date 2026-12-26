@@ -31,6 +31,7 @@ class ObservedBackend final : public mr::MockBackend
 {
 public:
     int creations = 0;
+    bool loseCreationReply = false;
     bool refuseNote = false;
     bool holdNote = false;
     mr::BackendReply *heldNote = nullptr;
@@ -47,6 +48,21 @@ public:
                 if (ok) pending->succeed(QJsonObject::fromVariantMap(payload));
                 else pending->fail(code, message);
             });
+    }
+
+    mr::BackendReply *requestWithId(const QString &type, const QJsonObject &payload,
+                                    const QString &requestId) override
+    {
+        auto *actual = mr::MockBackend::requestWithId(type, payload, requestId);
+        if (type != QLatin1String("CreateManualRun") || !std::exchange(loseCreationReply, false))
+            return actual;
+        // The store commits and keeps its idempotency receipt before the frame is lost.
+        auto *lost = new mr::BackendReply(requestId, type, this);
+        actual->whenDone(lost, [lost](bool ok, const QVariantMap &, const QString &code, const QString &message) {
+            if (ok) lost->failTransport(QStringLiteral("ERR_PROTOCOL_VERSION"), QStringLiteral("bad frame"));
+            else lost->fail(code, message);
+        });
+        return lost;
     }
 
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
@@ -114,6 +130,9 @@ ApplicationWindow {
         function onMutationSucceeded(kind, runId, revision, auditEventId) {
             if (kind === "create") edit.acceptSubmission(runId)
         }
+        function onMutationFailed(code, message, kind, runId, neverSent, uncertain) {
+            if (kind === "create") edit.rejectSubmission(runId, code, message, neverSent, uncertain)
+        }
     }
 })", QUrl());
         root.reset(component.create());
@@ -168,6 +187,22 @@ private slots:
         QVERIFY(mrtest::registerSourceQml({"components", "dialogs", "pages"}));
     }
 
+    void damagedCreationReplyRetriesTheAppliedRequestEvenAfterEditingReason()
+    {
+        Scene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        scene.backend.loseCreationReply = true;
+        QSignalSpy failed(&scene.controller, &mr::AppController::mutationFailed);
+        QVERIFY(QMetaObject::invokeMethod(scene.dialog(), "submit"));
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(failed.first().first().toString(), QStringLiteral("ERR_PROTOCOL_VERSION"));
+        QVERIFY(scene.dialog()->property("awaitingRetry").toBool());
+        QVERIFY(scene.dialog()->setProperty("reasonText", QStringLiteral("修改理由")));
+        QVERIFY(QMetaObject::invokeMethod(scene.dialog(), "submit"));
+        QTRY_VERIFY(!scene.dialog()->property("visible").toBool());
+        QCOMPARE(scene.backend.creations, 1); // Replay reads the original receipt.
+    }
+
     // No Popup, TextArea or AppController: request identity and partial-save
     // behavior belong to the submission coordinator itself.
     void coordinatorKeepsUnknownSubmissionIdentity()
@@ -199,7 +234,7 @@ ManualRunSubmission { sessionActive: true; databaseKey: "db-a" }
         QVERIFY(!ticket.isEmpty());
         QVERIFY(QMetaObject::invokeMethod(session.get(), "rejectSubmission",
                                          Q_ARG(QVariant, ""), Q_ARG(QVariant, "ERR_INTERNAL"),
-                                         Q_ARG(QVariant, "timeout"), Q_ARG(QVariant, false)));
+                                         Q_ARG(QVariant, "timeout"), Q_ARG(QVariant, false), Q_ARG(QVariant, false)));
         QVERIFY(session->property("awaitingRetry").toBool());
         QVERIFY(session->setProperty("databaseKey", QStringLiteral("db-b")));
         QVERIFY(QMetaObject::invokeMethod(session.get(), "resume"));
@@ -221,8 +256,13 @@ ManualRunSubmission { sessionActive: true; databaseKey: "db-a" }
         // A failed transport retry cannot erase uncertainty from the first send.
         QVERIFY(QMetaObject::invokeMethod(session.get(), "rejectSubmission",
                                          Q_ARG(QVariant, ""), Q_ARG(QVariant, "ERR_INTERNAL"),
-                                         Q_ARG(QVariant, "offline"), Q_ARG(QVariant, true)));
+                                         Q_ARG(QVariant, "offline"), Q_ARG(QVariant, true), Q_ARG(QVariant, false)));
         QVERIFY(session->property("awaitingRetry").toBool());
+        QVERIFY(QMetaObject::invokeMethod(session.get(), "resume"));
+        QVERIFY(QMetaObject::invokeMethod(session.get(), "rejectSubmission",
+                                         Q_ARG(QVariant, ""), Q_ARG(QVariant, "ERR_PROTOCOL_VERSION"),
+                                         Q_ARG(QVariant, "refused"), Q_ARG(QVariant, false), Q_ARG(QVariant, false)));
+        QVERIFY(!session->property("awaitingRetry").toBool());
         QVERIFY(QMetaObject::invokeMethod(session.get(), "resetSession"));
         QVERIFY(QMetaObject::invokeMethod(session.get(), "acceptSubmission", Q_ARG(QVariant, "late-run")));
         QVERIFY(completed.isEmpty());

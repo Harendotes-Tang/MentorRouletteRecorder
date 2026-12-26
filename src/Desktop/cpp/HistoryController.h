@@ -138,8 +138,9 @@ Q_SIGNALS:
     /// mutationSucceeded names the one that was accepted; \a runId is empty for
     /// a creation, whose record does not exist yet. \a neverSent is
     /// BackendReply::neverSent(): the request never reached the Collector.
+    /// \a uncertain means a sent request was left without a usable reply.
     void mutationFailed(const QString &code, const QString &message, const QString &kind,
-                        const QString &runId, bool neverSent = false);
+                        const QString &runId, bool neverSent = false, bool uncertain = false);
     void mutationSucceeded(const QString &kind, const QString &runId, int revision,
                            const QString &auditEventId);
     void toastRequested(const QString &message);
@@ -186,7 +187,7 @@ private:
     /// A mutation that was refused or got no answer: the form that sent it hears why
     /// (mutationFailed), and the window shows the sentence, or the code without one.
     void reportMutationFailure(const QString &code, const QString &message, const QString &kind,
-                               const QString &runId, bool neverSent = false);
+                               const QString &runId, const BackendReply *reply = nullptr);
     /// An accepted mutation: mutationSucceeded and the toast that names what it did.
     void announceMutation(const QString &kind, const QVariantMap &payload);
     void sendResultCorrection(const QString &runId, int expectedRevision,

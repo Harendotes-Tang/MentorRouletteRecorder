@@ -165,6 +165,32 @@ public sealed class ImportedStartDateTests
     }
 
     [Theory]
+    [InlineData("source_recorded_at,", ",")]
+    [InlineData("source_recorded_at,", "   ,")]
+    [InlineData("", "")]
+    public void CsvUtcWithoutRawSourceSurvivesRecheckAndBlocksADateOnlyStart(string header, string cell)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var csv = $"duty_name,entered_at_utc,{header}source_recorded_at_utc\n合成副本,2022-09-28,{cell}2022-09-29T12:00:00Z";
+        var preview = service.PreviewSource("CSV", text: csv);
+        var row = Row(preview);
+        Assert.Equal("invalid", row["status"]!.GetValue<string>());
+        Assert.Contains(row["error_refs"]!.AsArray(), value => value?["key"]?.GetValue<string>() == "import.row.start_date_source_conflict");
+        Assert.Throws<CollectorException>(() => Commit(service, preview));
+
+        var candidate = row["candidate"]!.DeepClone().AsObject();
+        candidate["entered_at_utc"] = null;
+        var valid = Preview(service, "CSV", candidate);
+        Assert.Equal("2022-09-29T12:00:00.000Z", Row(valid)["candidate"]!["source_recorded_at_utc"]!.GetValue<string>());
+        var rechecked = Preview(service, "CSV", Row(valid)["candidate"]!.DeepClone().AsObject());
+        var id = Commit(service, rechecked)["run_ids"]![0]!.GetValue<string>();
+        var saved = new RunRepository(fixture.Database).Get(id)!.ImportMetadata!;
+        Assert.Null(saved.SourceRecordedAt);
+        Assert.Equal(new DateTimeOffset(2022, 9, 29, 12, 0, 0, TimeSpan.Zero), saved.SourceRecordedAtUtc);
+    }
+
+    [Theory]
     [InlineData(false, "2022-09-29")]
     [InlineData(true, "2022/9/29")]
     [InlineData(false, "2022-09-29 20:30")]

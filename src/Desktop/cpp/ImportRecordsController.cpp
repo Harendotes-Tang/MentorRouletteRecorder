@@ -94,6 +94,19 @@ bool selectedRowContributesToGoal(const QVariantMap &row)
             || (roulette.isValid() && !roulette.isNull()));
 }
 
+QJsonValue sourceRecordedAt(const QJsonObject &candidate)
+{
+    const auto raw = candidate.value(QStringLiteral("source_recorded_at"));
+    return raw.isUndefined()
+        ? candidate.value(QStringLiteral("import_metadata")).toObject().value(QStringLiteral("source_recorded_at"))
+        : raw;
+}
+
+bool blankSourceTime(const QJsonValue &value)
+{
+    return value.isUndefined() || value.isNull() || (value.isString() && value.toString().trimmed().isEmpty());
+}
+
 /// \a path (absolute, '/' separators) is on a network drive.
 bool systemNetworkPath(const QString &path)
 {
@@ -1104,6 +1117,11 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
     for (auto it = changes.cbegin(); it != changes.cend(); ++it)
     {
         const QJsonValue value = QJsonValue::fromVariant(it.value());
+        const bool sourceTime = it.key() == QLatin1String("source_recorded_at");
+        const auto previous = sourceTime ? sourceRecordedAt(candidate) : candidate.value(it.key());
+        // The editor sends null even when leaving a blank cell unchanged. Keep standalone UTC.
+        if (sourceTime && blankSourceTime(previous) && blankSourceTime(value))
+            continue;
         const bool clearingProjectedCategory = it.key() == QLatin1String("duty_category")
             && (value.isNull() || (value.isString() && value.toString().isEmpty()))
             && candidate.value(QStringLiteral("duty_category")).toString().isEmpty()
@@ -1113,13 +1131,13 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
         const bool clearingProjectedJob = it.key() == QLatin1String("job_id") && value.isNull()
             && !candidate.contains(QStringLiteral("job_id")) && row < m_rows.size()
             && !m_rows[row].toMap().value(QStringLiteral("run")).toMap().value(QStringLiteral("job_id")).isNull();
-        if (!candidate.contains(it.key()) && (value.isNull() || (value.isString() && value.toString().isEmpty()))
+        if (previous.isUndefined() && (value.isNull() || (value.isString() && value.toString().isEmpty()))
             && !clearingProjectedCategory && !clearingProjectedJob)
             continue;
-        if (candidate.value(it.key()) != value || clearingProjectedCategory || clearingProjectedJob) {
+        if (previous != value || clearingProjectedCategory || clearingProjectedJob) {
             candidate.insert(it.key(), value);
             candidateChanged = true;
-            recordedTimeChanged |= it.key() == QLatin1String("source_recorded_at");
+            recordedTimeChanged |= sourceTime;
             dutyNameChanged |= it.key() == QLatin1String("duty_name");
             dutyCategoryChanged |= it.key() == QLatin1String("duty_category");
         }
@@ -1691,7 +1709,11 @@ QVariantMap ImportRecordsController::currentCandidate() const
 {
     if (m_current < 0 || m_current >= m_candidates.size())
         return {};
-    QVariantMap candidate = m_candidates[m_current].toObject().toVariantMap();
+    const auto original = m_candidates[m_current].toObject();
+    QVariantMap candidate = original.toVariantMap();
+    const auto recorded = sourceRecordedAt(original);
+    if (!recorded.isUndefined())
+        candidate.insert(QStringLiteral("source_recorded_at"), recorded.toVariant());
     if (m_current < m_rows.size() && !candidate.contains(QStringLiteral("job_id"))) {
         const QVariantMap run = m_rows[m_current].toMap().value(QStringLiteral("run")).toMap();
         if (run.contains(QStringLiteral("job_id"))) {
@@ -1743,9 +1765,7 @@ void ImportRecordsController::setTimeZone(const QString &zone)
             continue;
         QJsonObject candidate = m_candidates[i].toObject();
         QJsonObject metadata = candidate.value(QStringLiteral("import_metadata")).toObject();
-        const QJsonValue raw = candidate.contains(QStringLiteral("source_recorded_at"))
-            ? candidate.value(QStringLiteral("source_recorded_at")) : metadata.value(QStringLiteral("source_recorded_at"));
-        const QString recorded = raw.toString().trimmed();
+        const QString recorded = sourceRecordedAt(candidate).toString().trimmed();
         // Only an explicit zone change invalidates local-time derivatives.
         // Native UTC-only provenance and offsets embedded in the raw value
         // retain their authority; date-only text stays raw and remains pending.

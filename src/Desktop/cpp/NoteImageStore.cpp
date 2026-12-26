@@ -476,13 +476,16 @@ QVariantMap NoteImageStore::commit(const QString &runId, const QStringList &adds
         } while (QFileInfo::exists(target));
 
         if (!m_copy(inspection.absolutePath, target)) {
-            // All-or-nothing: the copies this call made go, and the report must
-            // not name them as added, or the caller drops them from its staging
-            // list and the player loses them without a word.
-            for (const QString &partial : copied)
-                QFile::remove(partial);
-            added.clear();
+            // Keep the source of any surviving copy in the result so the editor
+            // will not stage a second copy of it on retry.
+            for (qsizetype j = copied.size(); j > 0; --j) {
+                const QString &partial = copied.at(j - 1);
+                if (removeOwnedFile(partial) || !QFileInfo::exists(partial))
+                    added.removeAt(j - 1);
+            }
             pruneEmptyFolder(directory);
+            if (!added.isEmpty())
+                Q_EMIT imagesChanged(runId);
             return fail(QCoreApplication::translate("mr::NoteImageStore", "无法把图片复制到保存位置：%1（请检查是否有写入权限）")
                             .arg(nativePath(directory)));
         }
@@ -624,7 +627,7 @@ QVariantMap NoteImageStore::addClipboard(const QString &runId)
     if (!writer.write(image))
         return fail(QCoreApplication::translate("mr::NoteImageStore", "无法读取或转换剪贴板图片，请重新复制。"));
     // addFile rechecks the encoded PNG's byte limit, decode and genuine run
-    // folder, then performs the same atomic batch copy as a chosen file.
+    // folder, then performs the same batch copy as a chosen file.
     return addFile(runId, source);
 }
 

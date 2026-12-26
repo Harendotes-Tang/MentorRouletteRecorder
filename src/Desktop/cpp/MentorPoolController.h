@@ -36,6 +36,7 @@ Q_SIGNALS:
     void dutiesChanged();
 
 private:
+    void clearSnapshot();
     void send(const QString &action, bool polling = false);
     QPointer<IBackend> m_backend;
     QTimer m_poll;

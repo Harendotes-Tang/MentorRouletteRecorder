@@ -109,6 +109,45 @@ private Q_SLOTS:
         QVERIFY(clearedMetadata.value("source_recorded_at").isNull());
         QVERIFY(clearedMetadata.value("source_recorded_at_utc").isNull());
         QVERIFY(clearedRow.value("candidate").toObject().value("source_recorded_at_utc").isNull());
+
+        const Answer utcOnly = preview({{"duty_name", "Imported duty"}, {"source_recorded_at", ""},
+                                        {"source_recorded_at_utc", metadata.value("source_recorded_at_utc")}});
+        QVERIFY(utcOnly.ok);
+        const auto candidate = utcOnly.payload.value("rows").toArray().at(0).toObject().value("candidate").toObject();
+        QCOMPARE(candidate.value("source_recorded_at_utc"), metadata.value("source_recorded_at_utc"));
+    }
+
+    void blankSourceKeysUseRowIdentity()
+    {
+        mr::MockBackend backend;
+        const QJsonObject first{{"duty_name", "Imported duty"}, {"source_key", ""}, {"mentor_confirmed", false}};
+        const QJsonObject second{{"duty_name", "Imported duty"}, {"source_key", "  "}, {"mentor_confirmed", true}};
+        const auto preview = previewImport(backend, QStringLiteral("JSON"), QJsonArray{first, second},
+                                           QStringLiteral("test.json"));
+        QVERIFY2(preview.ok, qPrintable(preview.message));
+        QCOMPARE(importStatuses(preview), (QStringList{QStringLiteral("new"), QStringLiteral("new")}));
+        const auto committed = commitWholePreview(backend, preview);
+        QVERIFY2(committed.ok, qPrintable(committed.message));
+        QCOMPARE(committed.payload.value("imported_count").toInt(), 2);
+    }
+
+    void conflictingSourceConfirmationsAreNotDuplicates()
+    {
+        mr::MockBackend backend;
+        const QJsonObject omitted{{"duty_name", "Imported duty"}, {"source_key", "t1"}};
+        QJsonObject first = omitted;
+        first.insert("mentor_confirmed", false);
+        QJsonObject opposite = omitted;
+        opposite.insert("mentor_confirmed", true);
+        const QJsonArray rows{first, opposite, omitted};
+        const auto preview = previewImport(backend, QStringLiteral("JSON"), rows, QStringLiteral("test.json"));
+        QVERIFY2(preview.ok, qPrintable(preview.message));
+        QCOMPARE(importStatuses(preview), (QStringList{QStringLiteral("new"), QStringLiteral("conflict"), QStringLiteral("duplicate")}));
+        const auto committed = commitWholePreview(backend, preview);
+        QVERIFY2(committed.ok, qPrintable(committed.message));
+        QCOMPARE(importStatuses(committed), (QStringList{QStringLiteral("imported"), QStringLiteral("conflict"), QStringLiteral("duplicate")}));
+        const auto again = previewImport(backend, QStringLiteral("JSON"), rows, QStringLiteral("test.json"));
+        QCOMPARE(importStatuses(again), (QStringList{QStringLiteral("duplicate"), QStringLiteral("conflict"), QStringLiteral("duplicate")}));
     }
 
     // S33-1e: MentorRun.IsConfirmedMentor / RunFilterSql - an imported run is a confirmed

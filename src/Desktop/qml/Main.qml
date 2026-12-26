@@ -547,7 +547,7 @@ ApplicationWindow {
         // A refusal names the kind and the run of the request it answers, so a
         // form takes only its own - not one from 本次导随结果 or 设置 meanwhile
         // (review DT3-X1).
-        function onMutationFailed(code, message, kind, runId, neverSent) {
+        function onMutationFailed(code, message, kind, runId, neverSent, uncertain) {
             const text = Runtime.app.errorText(message, code)
             if (reasonDialog.visible && window.reasonSubmitting
                 && kind === window.reasonAction && runId === window.reasonRunId) {
@@ -555,12 +555,7 @@ ApplicationWindow {
                 window.reasonSubmitting = false
             }
             if (editDialog.editingActive && (kind === "create" || kind === "correct")) {
-                // The run, the code and whether it was sent first: the wizard
-                // reads them when the text arrives.
-                editDialog.externalErrorRunId = runId || ""
-                editDialog.externalErrorCode = code
-                editDialog.externalErrorNeverSent = neverSent === true
-                editDialog.externalErrorText = text
+                editDialog.rejectSubmission(runId, code, text, neverSent, uncertain)
             }
             // The guide sends only while no other baseline save is out, and nothing
             // else can send one while it is open: a baseline refusal now is its own.

@@ -22,6 +22,10 @@
 #include <QTest>
 #include <QVariantList>
 #include <QVariantMap>
+#ifdef Q_OS_WIN
+#include <QScopeGuard>
+#include <qt_windows.h>
+#endif
 
 namespace {
 
@@ -360,6 +364,49 @@ private Q_SLOTS:
         QVERIFY(!dialog->property("visible").toBool());
         QCOMPARE(fixture.files.store.imagesFor(kRunId()).size(), 1);
     }
+
+#ifdef Q_OS_WIN
+    void createdRunShowsTheLockedCopyAndRetriesOnlyTheMissingImage()
+    {
+        DialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        auto *dialog = fixture.dialog();
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openForCreate"));
+        QSignalSpy creations(dialog, SIGNAL(createRequested(QVariant,QString)));
+        const QString first = fixture.files.picture(QStringLiteral("one.png"));
+        const QString second = fixture.files.picture(QStringLiteral("two.png"), Qt::blue);
+        QVERIFY(fixture.stage(first));
+        QVERIFY(fixture.stage(second));
+        dialog->setProperty("matchedTime", QStringLiteral("20:00"));
+        dialog->setProperty("enteredTime", QStringLiteral("20:05"));
+        dialog->setProperty("endedTime", QStringLiteral("20:30"));
+        QVERIFY(fixture.submit());
+        QCOMPARE(creations.count(), 1);
+
+        HANDLE lock = INVALID_HANDLE_VALUE;
+        const auto release = qScopeGuard([&] { if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock); });
+        fixture.files.store.setCopyFunctionForTesting([&](const QString &source, const QString &target) {
+            if (source != first || !QFile::copy(source, target))
+                return false;
+            lock = CreateFileW(reinterpret_cast<LPCWSTR>(target.utf16()), GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+            return true;
+        });
+        QVERIFY(QMetaObject::invokeMethod(dialog, "acceptSubmission", Q_ARG(QVariant, QVariant(kRunId()))));
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        QCOMPARE(dialog->property("savedRunId").toString(), kRunId());
+        QCOMPARE(fixture.rows().size(), 2);
+        QCOMPARE(qmlList(dialog->property("existingImages")).size(), 1);
+        const auto pending = qmlList(dialog->property("pendingImageAdds"));
+        QCOMPARE(pending.size(), 1);
+        QCOMPARE(mrtest::qmlMap(pending.first()).value(QStringLiteral("path")).toString(), second);
+
+        fixture.files.store.setCopyFunctionForTesting({});
+        QVERIFY(fixture.submit());
+        QCOMPARE(creations.count(), 1);
+        QCOMPARE(fixture.files.store.imagesFor(kRunId()).size(), 2);
+    }
+#endif
 
     void aFailedImageSaveKeepsTheDialogOpenWithoutResendingTheRecord_data()
     {

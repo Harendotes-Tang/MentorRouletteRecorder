@@ -1471,6 +1471,9 @@ public sealed partial class CaptureController : IDisposable
 
         if (run is not null)
         {
+            // OnFault cannot start another teardown while Stopping. Once the queue is drained
+            // its final error count includes failures from messages delivered during that stop.
+            if (queue is { SinkErrorCount: > 0 }) ended = CaptureEndReason.Error;
             ReportHealth(new Protocol.Calibration.CaptureSessionHealth(
                 run.CaptureSessionId, silentReason, preexisting, finalIngress.AdapterDropped,
                 queue?.DroppedCount ?? 0, finalIngress.DamagedGameDirections));

@@ -1853,6 +1853,10 @@ public static partial class CollectorTexts
     public static UserText MutationAutomaticRegionNeedsFinished() =>
         new("mutation.automatic_region.needs_finished", "只能更正已结束且未删除的自动记录的区服。");
 
+    /// <summary><c>mutation.cancellation_with_entry</c>: 进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。</summary>
+    public static UserText MutationCancellationWithEntry() =>
+        new("mutation.cancellation_with_entry", "进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。");
+
     /// <summary><c>mutation.duration_negative</c>: 时长不能为负数。</summary>
     public static UserText MutationDurationNegative() =>
         new("mutation.duration_negative", "时长不能为负数。");

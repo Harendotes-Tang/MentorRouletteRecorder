@@ -319,6 +319,36 @@ private Q_SLOTS:
         }
     }
 
+    void changingOnlyTheJobIdSubmitsACorrection_data()
+    {
+        QTest::addColumn<bool>("withImage");
+        QTest::newRow("job only") << false;
+        QTest::newRow("job and image") << true;
+    }
+
+    void changingOnlyTheJobIdSubmitsACorrection()
+    {
+        QFETCH(bool, withImage);
+        EditRunDialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        auto value = run(QStringLiteral("job-id"), 70, 19, QStringLiteral("COMPLETED"));
+        value.insert(QStringLiteral("duty_name"), QStringLiteral("伊库拉尔堡垒"));
+        value.insert(QStringLiteral("job_name"), QStringLiteral("战士"));
+        QVERIFY(fixture.openForRun(value));
+        // The catalogue calls job 19 骑士. Merely opening this imported row
+        // must not count that display difference as an edited job.
+        QVERIFY(qmlList(fixture.dialog()->property("diffRows")).isEmpty());
+        QVERIFY(fixture.goToStep(2));
+        QVERIFY(fixture.click(QStringLiteral("jobPick_21")));
+        if (withImage)
+            QVERIFY(fixture.dialog()->setProperty("pendingImageAdds",
+                    QVariantList{QVariantMap{{QStringLiteral("path"), QStringLiteral("pending.png")}}}));
+        QCOMPARE(qmlList(fixture.dialog()->property("diffRows")).size(), 1);
+        const auto changes = fixture.submitCorrection();
+        QCOMPARE(changes.value(QStringLiteral("job_id")).toInt(), 21);
+        QVERIFY(!changes.contains(QStringLiteral("job_name")));
+    }
+
     void anUnknownJobCanStillBeFilledFromEligibleJobs()
     {
         EditRunDialogFixture fixture;

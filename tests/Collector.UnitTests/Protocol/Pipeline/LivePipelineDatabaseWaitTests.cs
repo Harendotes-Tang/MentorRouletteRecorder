@@ -3,12 +3,14 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Decoded;
 using MentorRecorder.Collector.Protocol.Parsing;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Protocol.Sharing;
+using MentorRecorder.Collector.Storage.Mutations;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -28,6 +30,64 @@ public sealed class LivePipelineDatabaseWaitTests
 
     /// <summary>Well under <see cref="DatabaseBlocker.GivingWayHold"/>: a step that waited the hold out took longer.</summary>
     private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(5);
+
+    [Theory]
+    [InlineData(CaptureEndReason.UserStop)]
+    [InlineData(CaptureEndReason.ProcessExit)]
+    public void AFailedEntryDuringDrainLeavesTheMatchForReview(CaptureEndReason stop)
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        pipeline.Accept(Pop(session, 10_000));
+        var id = pipeline.GetCurrentRun().Run!.RunId;
+        using var command = fixture.Database.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_entry BEFORE UPDATE OF entered_at_utc ON mentor_runs
+            WHEN NEW.entered_at_utc IS NOT NULL BEGIN SELECT RAISE(ABORT, 'entry refused'); END;
+            """;
+        command.ExecuteNonQuery();
+        Assert.Throws<InvalidOperationException>(() => pipeline.Accept(Zone(session, 15_000)));
+        command.CommandText = "DROP TRIGGER reject_entry";
+        command.ExecuteNonQuery();
+
+        fixture.Clock.UtcNow = Start.AddSeconds(30);
+        pipeline.OnCaptureStopped(session, stop);
+        var row = new RunRepository(fixture.Database).Get(id)!;
+        Assert.Equal(RunResult.CancelledBeforeEntry, row.Result);
+        Assert.True(row.PendingReview);
+        Assert.Null(row.EnteredAtUtc);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AManualEndTimeDoesNotHideTheCommittedFinish(bool displaced)
+    {
+        using var fixture = new TestDatabase();
+        var bus = new LiveEventBus(fixture.Clock);
+        var (pipeline, session) = Recording(fixture, bus);
+        pipeline.Accept(Pop(session, 10_000));
+        pipeline.Accept(Zone(session, 15_000));
+        var run = pipeline.GetCurrentRun().Run!;
+        fixture.Clock.UtcNow = Start.AddSeconds(45);
+        var service = new RunMutationService(fixture.Database, fixture.Settings(), fixture.Clock);
+        service.CorrectRun(new CorrectRunCommand(Guid.NewGuid().ToString("D"), run.RunId, run.Revision,
+            "人工核对后更正", new RunChangeSet
+            {
+                Specified = new HashSet<string> { RunFields.EndedAtUtc },
+                EndedAtUtc = Start.AddSeconds(30),
+            }));
+
+        using var subscription = bus.Subscribe(Guid.NewGuid().ToString("D"));
+        var finish = displaced ? Pop(session, 600_000) : Message(session, 61443, 125_000, new byte[] { 1, 0, 0, 0 });
+        pipeline.Accept(finish);
+        pipeline.Accept(finish);
+        var row = new RunRepository(fixture.Database).Get(run.RunId)!;
+        Assert.Equal(Start.AddSeconds(30), row.EndedAtUtc);
+        if (!displaced) Assert.Equal(RunResult.Completed, row.Result);
+        var payload = Assert.Single(await subscription.DrainAsync(), item => Kind(item) == "run_finished");
+        Assert.Equal(run.RunId, payload["run"]!["run_id"]!.GetValue<string>());
+    }
 
     [Theory]
     [InlineData(false)]

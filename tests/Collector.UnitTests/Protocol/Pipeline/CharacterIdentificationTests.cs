@@ -9,6 +9,7 @@ using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Decoded;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Protocol.Profiles;
+using MentorRecorder.Collector.Protocol.Sharing;
 using MentorRecorder.Collector.Storage.Mutations;
 using MentorRecorder.Collector.Storage.Repositories;
 
@@ -19,7 +20,7 @@ namespace MentorRecorder.Collector.UnitTests;
 /// character is (<see cref="CharacterLoginRecognizer"/>) and what the pipeline does about it
 /// (docs/state-machine.md section 3.1).
 /// </summary>
-public sealed class CharacterIdentificationTests
+public sealed class CharacterIdentificationTests : LivePipelineTestBase
 {
     private const ulong Main = 0x0040_1122_3344_5566;
     private const ulong Alt = 0x0040_7788_99AA_BBCC;
@@ -685,6 +686,78 @@ public sealed class CharacterIdentificationTests
         Assert.Equal(alt, rig.Current());
         rig.StartSession();
         Assert.Null(runs.Get(rig.Pop(0x4004))!.ProfileId);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void InferredEntryBelongsToTheStandingRequestEvenAcrossConnections(
+        bool staged, bool lateTerritory, bool replace)
+    {
+        using var rig = new Rig();
+        var owner = rig.Current();
+        var stream = staged ? new DecodedTcpStream("main", "main") : null;
+        if (stream is null)
+            rig.Login(Main, 0x1001);
+        else
+            rig.Pipeline.Accept(Inbound(0x1001, LoginPayload(Main, 0x1001), TimeSpan.Zero, stream.Key, rig.Session)
+                with { TcpStream = stream });
+        var first = stream?.Key ?? rig.LastConnection;
+        rig.Login(Alt, 0x2002);
+        var second = rig.LastConnection;
+        Assert.Equal(CharacterIdentityState.Pending, Assert.Single(rig.Statistics.GetIdentities()).Identity.State);
+
+        var selection = MatchSourceSelection(fromQueue: true);
+        var profile = selection.Profile! with
+        {
+            Region = Region.Cn,
+            GameBuild = Build,
+            Status = ProfileCompatibilityStatus.Verified,
+        };
+        if (lateTerritory)
+        {
+            var zone = profile.Message("ZONE_INITIALIZATION")!;
+            var marker = zone with { Fields = zone.Fields.Where(field => field.Name != "territory_id").ToArray() };
+            var territory = zone with { Name = "ZONE_TERRITORY", Opcode = 61448, Fields = new[] { zone.Field("territory_id")! } };
+            profile = profile with
+            {
+                Messages = profile.Messages.Select(message => message == zone ? marker : message).Append(territory).ToArray(),
+            };
+        }
+
+        var stage = new SharedCandidateStage(rig.Session, profile);
+        void Bind()
+        {
+            var shared = new ProfileSelection(profile.Status, profile.ToBinding(), profile, Region.Cn, Build,
+                "in-memory queue profile", ProfileOrigin.Shared);
+            var result = ((ISharedCalibrationHost)rig.Pipeline).CommitSharedBind(
+                new SharedBindRequest(profile.ProfileId, _ => shared, stage));
+            Assert.Equal(SharedBindOutcome.Bound, result.Outcome);
+        }
+        void Feed(DecodedMessage message, string connection)
+        {
+            var packet = message with { CaptureSessionId = rig.Session, ConnectionKey = connection };
+            rig.Pipeline.Accept(packet);
+            if (staged) stage.Accept(packet);
+        }
+
+        if (!staged) Bind();
+        Feed(PopMessage(10_000) with { Direction = MessageDirection.Outbound }, second);
+        if (!replace) Feed(Message(61447, 11_000, new byte[2]), second);
+        var request = PopMessage(12_000) with { Direction = MessageDirection.Outbound };
+        Feed(request with { TcpStream = stream }, first);
+        Feed(request, second); // A duplicate must not transfer the standing request.
+        Assert.Null(rig.Pipeline.GetCurrentRun().Run);
+        Feed(ZoneMessage(14_000, 1039), second);
+        if (lateTerritory) Feed(ZoneMessage(14_100, 1039) with { Opcode = 61448 }, "territory");
+        if (staged) Bind();
+
+        var run = Assert.Single(new RunRepository(rig.Db.Database).Query(null, null, 1, 50).Items);
+        Assert.Equal(request.ObservedAtUtc, run.MatchedAtUtc);
+        Assert.Equal(owner, run.ProfileId);
+        Assert.DoesNotContain(rig.Notes, note => note.Event == "character_unknown_at_match");
     }
 
     /// <summary>

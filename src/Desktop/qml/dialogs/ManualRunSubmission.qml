@@ -131,11 +131,11 @@ QtObject {
         return true
     }
 
-    function rejectSubmission(runId, code, text, neverSent) {
+    function rejectSubmission(runId, code, text, neverSent, uncertain) {
         if (!ownsReply(runId)) return
         // A refused transport retry cannot clear an earlier unknown outcome.
         // Only an actual response can prove that an editable retry is safe.
-        if (!neverSent) awaitingRetry = code === "ERR_INTERNAL" && !!lastSubmission
+        if (!neverSent) awaitingRetry = (uncertain || code === "ERR_INTERNAL") && !!lastSubmission
         errorText = neverSent
             ? text + "\n" + (awaitingRetry
                 ? qsTranslate("EditRunDialog", "这次重试未能发给后台服务，上次提交可能已经保存。为避免重复，"

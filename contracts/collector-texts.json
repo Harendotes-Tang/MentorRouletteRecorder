@@ -167,6 +167,7 @@
     "mutation.matched_after_entered": "匹配时间不能晚于进入副本的时间。",
     "mutation.entered_after_ended": "进入副本的时间不能晚于结束时间。",
     "mutation.matched_after_ended": "匹配时间不能晚于结束时间。",
+    "mutation.cancellation_with_entry": "进本前取消时，请清空进本时间，并将进入方式设为未知，或修改结果。",
     "mutation.no_changes": "未做任何修改，不会写入修订记录。",
     "ipc.internal_error": "内部错误，详情见本机诊断日志。",
     "ipc.already_subscribed": "该连接已订阅实时事件。请复用现有订阅，或断开后重新连接。",

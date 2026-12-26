@@ -743,10 +743,10 @@ QVariantList DungeonStatsModel::specialDutyBreakdown() const
 {
     const auto &membership = mainScenarioMembership();
     qint64 counts[4]{};
-    // 主线副本 is a list of duties, so the same duties are what lists its runs;
-    // 行会令 is the category it is in the type chart; 其他副本 is "neither",
-    // which no filter says.
+    // Both named groups use catalogue identities. The category saved on a
+    // corrected or imported run can differ and belongs to the type chart.
     QSet<qint64> mainScenarioIds;
+    QSet<qint64> guildhestIds;
     for (const QJsonObject &row : m_rows) {
         const QJsonValue id = row.value(QStringLiteral("content_id"));
         // The row's own region, as dutyCategory() does: a TC-only duty is no
@@ -764,6 +764,8 @@ QVariantList DungeonStatsModel::specialDutyBreakdown() const
         counts[group] += completed;
         if (group == 0 && completed > 0)
             mainScenarioIds.insert(id.toInteger());
+        else if (group == 1 && completed > 0)
+            guildhestIds.insert(id.toInteger());
     }
     const qint64 total = totalCompletedCount();
     // 行会令 has the colour it has in the type chart; 其他副本 is the quiet
@@ -771,7 +773,7 @@ QVariantList DungeonStatsModel::specialDutyBreakdown() const
     return {completionBucket(QStringLiteral("main-scenario"), tr("主线副本"), counts[0], total,
                              QStringLiteral("dutyMainScenario"), false, contentHistory(mainScenarioIds)),
             completionBucket(QStringLiteral("guildhest"), tr("行会令"), counts[1], total,
-                             QStringLiteral("dutyGuild"), false, categoryHistory(QStringLiteral("行会令"))),
+                             QStringLiteral("dutyGuild"), false, contentHistory(guildhestIds)),
             completionBucket(QStringLiteral("other"), tr("其他副本"), counts[2], total, QStringLiteral("dutyOther")),
             completionBucket(QStringLiteral("unknown"), tr("未识别"), counts[3], total, QStringLiteral("neutral500"), true)};
 }

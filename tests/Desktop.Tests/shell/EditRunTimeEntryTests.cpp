@@ -205,6 +205,32 @@ private Q_SLOTS:
         QCOMPARE(fixture.dialog()->property("noteText").toString(), kEstimateNoteEnglish());
     }
 
+    void cancellationRequiresClearingEntryFactsBeforeSaving()
+    {
+        EditRunDialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        auto value = run(QStringLiteral("cancelled"), 70, 19, QStringLiteral("COMPLETED"));
+        value.insert(QStringLiteral("joined_in_progress"), true);
+        QVERIFY(fixture.openForRun(value));
+        fixture.dialog()->setProperty("resultCode", QStringLiteral("CANCELLED_BEFORE_ENTRY"));
+        QVERIFY(fixture.goToStep(3));
+        const auto *hint = fixture.item(QStringLiteral("timeHint"));
+        QVERIFY(hint && hint->property("text").toString().contains(QStringLiteral("留空进本时间")));
+        QSignalSpy sent(fixture.dialog(), SIGNAL(correctRequested(QVariant,QString)));
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "submit"));
+        QCOMPARE(sent.count(), 0);
+        QCOMPARE(fixture.dialog()->property("errorCode").toString(), QStringLiteral("ERR_BAD_REQUEST"));
+        fixture.dialog()->setProperty("enteredTime", QString());
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "submit"));
+        QCOMPARE(sent.count(), 0);
+        fixture.dialog()->setProperty("joinedInProgress", QVariant::fromValue(nullptr));
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "submit"));
+        QCOMPARE(sent.count(), 1);
+        const auto changes = qmlMap(sent.first().first());
+        QVERIFY(changes.contains("entered_at_utc") && changes.value("entered_at_utc").isNull());
+        QVERIFY(changes.contains("joined_in_progress") && changes.value("joined_in_progress").isNull());
+    }
+
     // 审查 L1-7：「已通关，计入进度」只在修正记录时换掉程序预填的原因；用户自己写的
     // 原因不被覆盖，新增记录的原因也不会自称「修正识别结果」。
     void markingCompletedReplacesOnlyThePrefilledCorrectionReason()
@@ -255,6 +281,40 @@ private Q_SLOTS:
         QVERIFY(changes.contains(QStringLiteral("duration_ms")));
         QVERIFY(!changes.value(QStringLiteral("duration_ms")).isNull());
         QCOMPARE(changes.value(QStringLiteral("duration_ms")).toLongLong(), entered.msecsTo(end));
+    }
+
+    void movingTheDayOfAReopenedEstimateKeepsItsDurationUnknown_data()
+    {
+        QTest::addColumn<bool>("restoreEntry");
+        QTest::newRow("untouched entry") << false;
+        QTest::newRow("edited and restored entry") << true;
+    }
+
+    void movingTheDayOfAReopenedEstimateKeepsItsDurationUnknown()
+    {
+        QFETCH(bool, restoreEntry);
+        EditRunDialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        auto value = run(QStringLiteral("estimated"), 70, 19, QStringLiteral("COMPLETED"));
+        value.insert(QStringLiteral("entered_at_utc"), value.value(QStringLiteral("matched_at_utc")));
+        value.insert(QStringLiteral("duration_ms"), QVariant());
+        value.insert(QStringLiteral("note"), QStringLiteral("备注已修改"));
+        QVERIFY(fixture.openForRun(value));
+        if (restoreEntry) {
+            const auto original = fixture.dialog()->property("enteredTime");
+            QVERIFY(fixture.dialog()->setProperty("enteredTime", QStringLiteral("12:45:00")));
+            QVERIFY(!fixture.dialog()->property("estimatedEntry").toBool());
+            QVERIFY(fixture.dialog()->setProperty("enteredTime", original));
+            QVERIFY(fixture.dialog()->property("estimatedEntry").toBool());
+        }
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "setMatchedDate",
+                                          Q_ARG(QVariant, QVariant(QStringLiteral("2026-09-03")))));
+        const auto changes = fixture.submitCorrection();
+        QVERIFY(changes.contains(QStringLiteral("entered_at_utc")));
+        QCOMPARE(changes.value(QStringLiteral("entered_at_utc")), changes.value(QStringLiteral("matched_at_utc")));
+        QVERIFY(changes.contains(QStringLiteral("duration_ms")));
+        QVERIFY(changes.value(QStringLiteral("duration_ms")).isNull());
+        QVERIFY(!changes.contains(QStringLiteral("note")));
     }
 
     void reopeningAnUnknownDurationPreservesItUntilTheEntryIsReplaced_data()

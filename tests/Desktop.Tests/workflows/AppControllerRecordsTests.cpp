@@ -30,6 +30,7 @@ private Q_SLOTS:
     void appController_offersTheAllianceRaidCategory();
     void appController_forwardsTheBackupInProgress();
     void appController_retriesAFailedRecordedRegionRead();
+    void recordedRegionFallsBackAfterAPreviousSuccess();
     void appController_aBoundCharacterAwaitingItsNameIsNoSecondCharacter();
     void dismissedNamingOffersBelongToTheirDatabase();
 };
@@ -136,6 +137,46 @@ void AppControllerRecordsTests::appController_retriesAFailedRecordedRegionRead()
     // The automatic default is never stored as a pick.
     QCOMPARE(settings.value(QStringLiteral("dashboard/record_region"), QStringLiteral("AUTO")),
              QStringLiteral("AUTO"));
+}
+
+void AppControllerRecordsTests::recordedRegionFallsBackAfterAPreviousSuccess()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    mr::AppSettings settings(directory.filePath(QStringLiteral("desktop.ini")), nullptr);
+    DeferredBackend backend;
+    backend.answerRegionProbes = true;
+    backend.setAutoRespond(false);
+    backend.recordedRuns.insert(QStringLiteral("TC"), 3);
+    backend.setConnected(true);
+    mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
+    QVERIFY(backend.completeEvery(QStringLiteral("GetStatus"), {{"database_path", directory.filePath("a.db")}}) > 0);
+    QCoreApplication::processEvents(); // The initial language default may already be TC.
+    QTRY_COMPARE(app.recordRegion(), QStringLiteral("TC"));
+
+    backend.recordedRuns = {{QStringLiteral("CN"), 1}};
+    backend.failRegionOnce = QStringLiteral("GLOBAL");
+    app.refreshAll();
+    QTRY_COMPARE(app.recordRegion(), QString());
+    app.refreshAll();
+    QTRY_COMPARE(app.recordRegion(), QStringLiteral("CN"));
+
+    // A replacement database invalidates the region read, even on the same connection.
+    QVERIFY(backend.recordedRuns.remove(QStringLiteral("CN")));
+    backend.recordedRuns.insert(QStringLiteral("TC"), 2);
+    QVERIFY(backend.completeEvery(QStringLiteral("GetStatus"), {{"database_path", directory.filePath("b.db")}}) > 0);
+    QCOMPARE(app.recordRegion(), QString());
+    QTRY_COMPARE(app.recordRegion(), QStringLiteral("TC"));
+
+    backend.setConnected(false);
+    backend.failRegionOnce = QStringLiteral("GLOBAL");
+    backend.setConnected(true);
+    QCOMPARE(app.recordRegion(), QString());
+    app.setRecordRegion(QStringLiteral("CN"));
+    backend.setConnected(false);
+    backend.setConnected(true);
+    QCoreApplication::processEvents();
+    QCOMPARE(app.recordRegion(), QStringLiteral("CN"));
 }
 
 void AppControllerRecordsTests::appController_aBoundCharacterAwaitingItsNameIsNoSecondCharacter()

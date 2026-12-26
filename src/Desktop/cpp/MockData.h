@@ -87,9 +87,9 @@ inline QString mockUuid(const QString &seed)
 inline bool hasEntered(const QJsonObject &run)
 {
     const QJsonValue value = run.value(QStringLiteral("entered_at_utc"));
-    if (value.isString() && !value.toString().isEmpty()) return true;
     const QString result = run.value(QStringLiteral("result")).toString();
-    return result != QLatin1String("UNKNOWN") && result != QLatin1String("CANCELLED_BEFORE_ENTRY");
+    return result != QLatin1String("CANCELLED_BEFORE_ENTRY")
+        && (result != QLatin1String("UNKNOWN") || (value.isString() && !value.toString().isEmpty()));
 }
 
 inline bool isSoftDeleted(const QJsonObject &run)

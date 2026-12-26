@@ -175,7 +175,7 @@ ColumnLayout {
             Layout.fillWidth: true
             textFormat: Text.PlainText
             text: step.wizard.resultCode === "CANCELLED_BEFORE_ENTRY"
-                  ? qsTr("进本前取消：进本与结束时间可留空。")
+                  ? qsTr("进本前取消时，请留空进本时间，并在第 1 步将进入方式设为“不清楚”。结束时间可留空。")
                   : step.wizard.resultCode === "COMPLETED"
                     ? qsTr("进本与结束时间都可留空；两者齐全才计算耗时，缺一则不计入平均耗时。")
                     : qsTr("进本与结束时间都可留空；未填写进本时间的记录不计入平均耗时。")

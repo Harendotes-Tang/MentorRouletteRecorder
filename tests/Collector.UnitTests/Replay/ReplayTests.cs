@@ -54,6 +54,9 @@ public sealed class ReplayTests
         Assert.Equal(RunResult.Completed, run.Result);
         Assert.Equal(120_000, run.DurationMs);
         Assert.Equal(19, run.JobId);
+        var last = result.Statistics.Trend.Buckets[^1];
+        Assert.Equal(new DateTimeOffset(2026, 9, 4, 0, 0, 0, TimeSpan.Zero), last.StartUtc);
+        Assert.Equal(1, last.CompletedCount);
         Assert.Equal(1, result.Statistics.AttemptCount);
         Assert.Equal(1, result.Statistics.CompletedCount);
         Assert.Equal(1, result.Writes.RunsCreated);
@@ -145,6 +148,9 @@ public sealed class ReplayTests
         Assert.Equal(RunResult.Completed, run.Result);
         Assert.Equal(120_000, run.DurationMs);
         Assert.Equal(19, run.JobId);
+        var last = result.Statistics.Trend.Buckets[^1];
+        Assert.Equal(new DateTimeOffset(2026, 9, 4, 0, 0, 0, TimeSpan.Zero), last.StartUtc);
+        Assert.Equal(1, last.CompletedCount);
     }
 
     [Fact]

@@ -56,6 +56,11 @@ internal sealed record ImportCandidate(int RowNumber, JsonObject Input, MentorRu
     // 只有旧版按名消歧的指纹需要跨预览传递。目录新增行的旧指纹要按本次输入重新计算。
     internal bool CachePreviousDutyNames { get; init; }
 
+    // A source fingerprint predates mentor confirmation. Compare only a supplied value
+    // with an imported record, never a captured run or the default of an omitted field.
+    internal bool AgreesOnMentorConfirmation(bool? local) =>
+        local is null || !ComparedFields.Contains("mentor_confirmed") || Run!.ImportMetadata!.MentorConfirmed == local;
+
     internal IEnumerable<string> PreviousFingerprints()
     {
         if (LegacyFingerprint is { } legacy) yield return legacy;
@@ -124,8 +129,10 @@ internal static class RunImportCandidateNormalizer
                 ?? (importedMetadata is null ? null : Text(importedMetadata, "source_name", 500)) ?? sourceName;
             var sourceRecorded = input.ContainsKey("source_recorded_at") ? Text(input, "source_recorded_at", 200)
                 : importedMetadata is null ? null : Text(importedMetadata, "source_recorded_at", 200);
+            // A blank column alone does not invalidate standalone UTC. The editor removes
+            // derived UTC on changes, but an explicit clear can also override nested provenance.
             var clearedSource = input.ContainsKey("source_recorded_at") && sourceRecorded is null
-                && (importedMetadata is null || Text(importedMetadata, "source_recorded_at", 200) is not null);
+                && importedMetadata is not null && Text(importedMetadata, "source_recorded_at", 200) is not null;
             var sourceUtcText = clearedSource ? null : input.ContainsKey("source_recorded_at_utc")
                 ? Text(input, "source_recorded_at_utc", 100)
                 : importedMetadata is null ? null : Text(importedMetadata, "source_recorded_at_utc", 100);
@@ -207,8 +214,10 @@ internal static class RunImportCandidateNormalizer
             var mood = ReflectionMood.Unknown;
             if (moodText is not null && !ReflectionText.TryParse(moodText, out mood))
                 throw Bad(CollectorTexts.ImportRowMoodInvalid());
+            var mentorConfirmed = Flag(input, "mentor_confirmed");
+            if (mentorConfirmed is null) comparedFields.Remove("mentor_confirmed");
             var metadata = new RunImportMetadata(sourceKind, recordSourceName, sourceRecorded, sourceUtc,
-                now, string.Empty, Flag(input, "mentor_confirmed") ?? true);
+                now, string.Empty, mentorConfirmed ?? true);
             var run = new MentorRun
             {
                 RunId = id, Revision = 1, Source = RunSource.Import, Region = region,
@@ -250,6 +259,9 @@ internal static class RunImportCandidateNormalizer
                 warnings.AddRange(sourceWarnings.OfType<JsonValue>().Select(value => ImportRowText.Verbatim(value.ToString())).Take(20));
             var signature = Facts(run);
             var key = Text(input, "source_key", 500);
+            // AssignSourceKeys tracks generated keys (including blank legacy identities)
+            // through preview rechecks. Only a source-supplied key asserts identity here.
+            if (stable || key is null || legacySourceKey is not null) comparedFields.Remove("source_key");
             var identity = string.Join('\n', sourceKind, recordSourceName ?? string.Empty, stable ? id : key ?? string.Empty);
             var fingerprint = Hash(identity + '\n' + signature);
             var hadBlankIdentity = !stable && legacySourceKey == string.Empty;
@@ -338,6 +350,9 @@ internal static class RunImportCandidateNormalizer
                     && !(canonical[field] is not null && IsLocalTimeText(field, input[field])))
                     input[field] = canonical[field]?.DeepClone();
             }
+            // A recheck flattens nested metadata. Do not turn the display default into a claim.
+            if (mentorConfirmed is null && input["import_metadata"] is JsonObject editableMetadata)
+                editableMetadata.Remove("mentor_confirmed");
             input["run_id"] = stable ? id : null;
             if (sourceRecorded is not null) input["source_recorded_at"] = sourceRecorded;
             if (sourceUtc is not null || clearedSource || sourceDateOnly) input["source_recorded_at_utc"] = UtcTimestamp.ToTextOrNull(sourceUtc);
@@ -516,6 +531,7 @@ internal static class RunImportCandidateNormalizer
     /// <summary>Captured identity and audit counters are excluded; conflicting personal facts are retained.</summary>
     public static bool SameProvidedFacts(ImportCandidate incoming, MentorRun local)
     {
+        if (!incoming.AgreesOnMentorConfirmation(local.ImportMetadata?.MentorConfirmed)) return false;
         var run = incoming.Run!;
         var importedFacts = FactValues(run);
         var localFacts = FactValues(local);
@@ -533,18 +549,12 @@ internal static class RunImportCandidateNormalizer
         }
         // Comparison includes explicit optional facts even when the historical fingerprint
         // omitted their keys. Keep FactValues unchanged so old import identities still match.
-        importedFacts["mentor_confirmed"] = run.ImportMetadata?.MentorConfirmed;
-        localFacts["mentor_confirmed"] = local.ImportMetadata?.MentorConfirmed;
         importedFacts["joined_in_progress"] = run.JoinedInProgress;
         localFacts["joined_in_progress"] = local.JoinedInProgress;
         // A note is stored as typed but read back trimmed, so surrounding whitespace is no difference
         // (audit 2026-11-20, H2-1). The fingerprint in FactValues stays as it was.
         localFacts["note"] = string.IsNullOrWhiteSpace(local.Note) ? null : local.Note.Trim();
-        // A run this software recorded has no import metadata, so "mentor confirmed" was never
-        // stated for it: a backup row carries the key with no value, and the imported side's
-        // default would make every unchanged captured run a conflict (audit 2026-11-10, H2-1).
         return incoming.ComparedFields.Where(importedFacts.ContainsKey)
-            .Where(field => field != "mentor_confirmed" || local.ImportMetadata is not null)
             .All(field => JsonNode.DeepEquals(importedFacts[field], localFacts[field]));
     }
 

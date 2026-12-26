@@ -71,6 +71,11 @@ public static class RunMutationValidation
                 CollectorTexts.MutationMatchedAfterEnded(),
                 details,
                 field: "matched_at_utc"),
+            RunRuleViolationKind.CancellationWithEntry => new CollectorException(
+                ErrorCodes.BadRequest,
+                CollectorTexts.MutationCancellationWithEntry(),
+                details,
+                field: "result"),
             RunRuleViolationKind.NegativeDuration => new CollectorException(
                 ErrorCodes.NegativeDuration,
                 CollectorTexts.MutationDurationNegative(),

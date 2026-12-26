@@ -695,6 +695,7 @@ public sealed partial class LiveProtocolPipeline :
 
     private void BindParser(ProtocolProfile profile, string captureSessionId, StateMachineMemory? carried)
     {
+        _queueConnection = default;
         var machine = new MentorRunStateMachine(
             _selection.Binding,
             new StateMachineOptions
@@ -979,6 +980,9 @@ public sealed partial class LiveProtocolPipeline :
         {
             if (!SessionMatches(captureSessionId)) return;
 
+            // The queue can still deliver a failing entry after the controller started a normal
+            // stop. FinishRecording preserves an earlier stop's reason and timestamp on retry.
+            if (_pendingStop is null && _sessionStorageError is not null) reason = CaptureEndReason.Error;
             if (_processor is { } processor)
                 FinishRecording(processor, reason);
 
@@ -989,6 +993,7 @@ public sealed partial class LiveProtocolPipeline :
             _sessionId = null;
             _pendingStop = null;
             _sessionStorageError = null;
+            _queueConnection = default;
             ForgetLogins();
             _sharedSwapOwed = null;
             _sharedBindOwed = null;
@@ -1131,18 +1136,26 @@ public sealed partial class LiveProtocolPipeline :
         // while the pipeline's lock is held, and a short wait (SqliteDatabase.BoundGateWaits) never refuses
         // them once the machine has moved (re-review 2026-12-02, RV-C1).
         using var liveCapture = _database.AnnounceLiveCaptureWaits();
-        var machine = _processor!.Machine;
+        var processor = _processor!;
+        var machine = processor.Machine;
         var beforeState = machine.State;
         var beforeId = machine.CurrentRunId;
         var beforeRun = beforeId is null ? null : _runs.Get(beforeId);
         var beforeOffers = machine.MatchOffers;
+        var beforeRequest = machine.StandingRequest;
 
         action();
         // A successful final write may settle a run even after a previous observation was lost.
-        ThrowIfStorageFailed(_processor?.LastStorageError);
+        ThrowIfStorageFailed(processor.LastStorageError);
+
+        // Follow only committed changes to the request. Duplicates, rollbacks and a lapsed
+        // announcement restoring its request must not overwrite the original TCP lifetime.
+        if (!ReferenceEquals(beforeRequest, machine.StandingRequest))
+            _queueConnection = machine.StandingRequest is null ? default : _matchingConnection;
 
         var stateChanged = PublishTransition(machine, beforeState, beforeId, beforeOffers, stagedMono);
-        var changed = beforeId is not null && PublishRunBefore(machine, beforeId, beforeRun, stateChanged);
+        var changed = beforeId is not null && PublishRunBefore(
+            machine, beforeId, beforeRun, stateChanged, processor.LastFinishedRunId == beforeId);
         changed |= PublishRunCreated(machine.CurrentRunId, beforeId);
         if (changed)
         {
@@ -1208,7 +1221,8 @@ public sealed partial class LiveProtocolPipeline :
     /// before it - its row updated, or the run finished.
     /// </summary>
     /// <returns>True when its row changed.</returns>
-    private bool PublishRunBefore(MentorRunStateMachine machine, string beforeId, MentorRun? beforeRun, bool stateChanged)
+    private bool PublishRunBefore(MentorRunStateMachine machine, string beforeId, MentorRun? beforeRun,
+        bool stateChanged, bool finished)
     {
         var changed = false;
         var updated = _runs.Get(beforeId);
@@ -1228,11 +1242,9 @@ public sealed partial class LiveProtocolPipeline :
             changed = true;
         }
 
-        // The terminal state has to be published from the row, not from the machine.
-        // MentorRunStateMachine.RestartOn writes the terminal state and then immediately
-        // clears it to start the next run, so a before/after sample of machine.State never
-        // sees it when one pop follows another (spec gaps P1-18, P1-19).
-        if (updated is not null && beforeRun?.EndedAtUtc is null && updated.EndedAtUtc is not null)
+        // A manual end time can predate the actual finish, and RestartOn can already have
+        // opened a new run. The committed command identifies the finish, the row its result.
+        if (updated is not null && finished)
         {
             _liveEvents.PublishRunFinished(updated, RunStateProjection.TerminalFromResult(updated.Result));
             if (_shared.OnRunFinished(updated))

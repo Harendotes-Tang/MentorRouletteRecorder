@@ -55,12 +55,16 @@ public sealed class RunImportRepository(SqliteDatabase database)
         command.ExecuteNonQuery();
     }
 
-    public string? FindFingerprint(string fingerprint, SqliteTransaction? transaction = null)
+    public string? FindFingerprint(string fingerprint, SqliteTransaction? transaction = null) =>
+        FindFingerprintMatch(fingerprint, transaction)?.RunId;
+
+    internal (string RunId, bool MentorConfirmed)? FindFingerprintMatch(string fingerprint, SqliteTransaction? transaction)
     {
         using var command = database.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT run_id FROM run_import_metadata WHERE source_fingerprint = $fingerprint;";
+        command.CommandText = "SELECT run_id, mentor_confirmed FROM run_import_metadata WHERE source_fingerprint = $fingerprint;";
         command.Parameters.AddWithValue("$fingerprint", fingerprint);
-        return command.ExecuteScalar() as string;
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.GetInt32(1) == 1) : null;
     }
 }

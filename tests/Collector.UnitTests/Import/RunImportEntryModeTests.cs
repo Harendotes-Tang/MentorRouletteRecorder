@@ -143,6 +143,25 @@ public sealed class RunImportEntryModeTests
         }
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void CancellationWithEntryFactsIsAnActionableError(bool entered, bool? joined)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var row = Candidate();
+        row["result"] = "CANCELLED_BEFORE_ENTRY";
+        if (entered) row["entered_at_utc"] = "2026-09-04T01:00:00Z";
+        row["joined_in_progress"] = joined;
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(row));
+        var result = Assert.Single(preview["rows"]!.AsArray())!;
+        Assert.False(result["can_import"]!.GetValue<bool>());
+        Assert.Contains("进本前取消", Assert.Single(result["errors"]!.AsArray())!.GetValue<string>());
+        Assert.Equal(0, fixture.Count("mentor_runs"));
+    }
+
     private static JsonObject Candidate() => new()
     {
         ["duty_name"] = "合成进入方式副本", ["job_id"] = 19,
