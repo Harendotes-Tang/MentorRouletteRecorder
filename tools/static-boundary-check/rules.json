@@ -260,6 +260,7 @@
     ".js",
     ".json",
     ".mjs",
+    ".patch",
     ".props",
     ".ps1",
     ".psm1",

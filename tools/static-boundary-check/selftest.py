@@ -799,7 +799,7 @@ EXCLUDED_OUTPUT_DIR_NAMES: tuple[str, ...] = ("bin", "obj")
 # deleting ".h" used to leave the self-test green with 35 headers unscanned).
 SCANNED_EXTENSIONS: tuple[str, ...] = (
     ".bat", ".cc", ".cmake", ".cmd", ".cpp", ".cs", ".csproj", ".cxx", ".h", ".hpp", ".in", ".isl",
-    ".iss", ".js", ".json", ".mjs", ".props", ".ps1", ".psm1", ".py", ".qml", ".qrc", ".sh",
+    ".iss", ".js", ".json", ".mjs", ".patch", ".props", ".ps1", ".psm1", ".py", ".qml", ".qrc", ".sh",
     ".sln", ".targets", ".txt", ".ui", ".yaml", ".yml",
 )
 # The file types under a scan root known not to be code, and the suffix-less file names likewise; a
