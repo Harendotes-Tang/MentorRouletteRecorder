@@ -210,7 +210,13 @@ jobs:
           tar.exe -xf $zip -C $env:RUNNER_TEMP "$base"
           if ($LASTEXITCODE) { throw 'Previous package extraction failed' }
           . ./scripts/ocr-runtime.ps1
-          $ocr = "$env:RUNNER_TEMP/$base/ocr"
+          # Keep the upgrade fixture untouched. Only the worker changed since beta.2.
+          # Restore its pinned build in a separate copy and verify the entire runtime.
+          $ocr = "$env:RUNNER_TEMP/current-ocr"
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/$base/ocr" -Destination $ocr -Recurse
+          git -C $ocr apply --no-index "$pwd/tools/LocalAiOcr/worker-20261225.patch"
+          if ($LASTEXITCODE) { throw 'Cannot restore the pinned OCR worker' }
+          Copy-Item docs/licenses/ocr/dependency-manifest.json "$ocr/OCR-DEPENDENCIES.json" -Force
           Assert-OcrRuntime -RuntimeDirectory $ocr | Out-Null
           "MR_OCR_DIR=$ocr" | Out-File $env:GITHUB_ENV -Append
 

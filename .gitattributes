@@ -25,6 +25,8 @@ src/Desktop/resources/icons/lucide/** -text
 # Offline OCR provenance and upstream licence bytes are SHA256-pinned by the
 # dependency manifest; preserve them across Windows/Linux checkouts.
 docs/licenses/ocr/** -text
+# Preserve Git's binary delta including its terminating blank line.
+tools/LocalAiOcr/*.patch -text -whitespace
 
 # QtGraphs source/patch provenance is also byte-pinned across checkouts.
 docs/licenses/qtgraphs/** -text
