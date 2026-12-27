@@ -273,7 +273,7 @@ private Q_SLOTS:
             controller.downloadOcrComponent(mirror);
             const auto children = job->findChildren<QProcess *>(Qt::FindDirectChildrenOnly);
             const QStringList expected{QStringLiteral("--ocr-component"), source};
-            QVERIFY(std::any_of(children.cbegin(), children.cend(), [&expected](const QProcess *child) {
+            QVERIFY(std::ranges::any_of(children, [&expected](const QProcess *child) {
                 return child->state() != QProcess::NotRunning && child->arguments() == expected;
             }));
         }
@@ -296,7 +296,8 @@ private Q_SLOTS:
         // Verify the synthetic input's text independently of segmentation.
         const auto tsv = recognition.first().at(1).toByteArray();
         QByteArray text;
-        for (const auto &line : tsv.split('\n')) {
+        const auto lines = tsv.split('\n');
+        for (const auto &line : lines) {
             const auto fields = line.split('\t');
             if (fields.size() == 12 && fields.first() == "5")
                 text += fields.last().trimmed();

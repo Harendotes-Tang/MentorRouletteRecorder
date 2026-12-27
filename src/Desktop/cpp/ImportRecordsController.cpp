@@ -713,11 +713,11 @@ void ImportRecordsController::startOcrComponent(const QString &action, const QSt
     auto &pending = *m_pendingScreenshots;
     pending.action = action;
     pending.status.clear();
-    if (action == QLatin1String("probe"))
+    if (action == QLatin1String("probe")) {
         pending.state = QStringLiteral("probe");
-    else if (action == QLatin1String("import"))
+    } else if (action == QLatin1String("import")) {
         pending.state = QStringLiteral("verifying");
-    else {
+    } else {
         pending.state = QStringLiteral("downloading");
         pending.status = [] { return tr("正在连接下载源…"); };
     }

@@ -22,7 +22,8 @@ OcrComponentJob::~OcrComponentJob()
     // A dialog closing is asynchronous. Only destruction of the job itself
     // waits briefly for any cancelled children to finish their cleanup.
     QDeadlineTimer grace(3000);
-    for (auto *child : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
+    const auto children = findChildren<QProcess *>(Qt::FindDirectChildrenOnly);
+    for (auto *child : children) {
         if (child->state() != QProcess::NotRunning && !child->waitForFinished(static_cast<int>(grace.remainingTime())))
             child->kill();
     }
@@ -52,11 +53,13 @@ void OcrComponentJob::start(const QString &action, const QString &file)
         if (error == QProcess::FailedToStart)
             finish(child, false);
     });
-    connect(child, &QProcess::finished, this, [this, child](int code, QProcess::ExitStatus status) {
-        const QPointer<OcrComponentJob> guard(this);
-        readMessages(child);
-        if (!guard.isNull())
-            finish(child, status == QProcess::NormalExit && code == 0);
+    connect(child, &QProcess::finished, this,
+            [guard = QPointer<OcrComponentJob>(this), child](int code, QProcess::ExitStatus status) {
+        if (guard)
+            guard->readMessages(child);
+        // A progress handler can destroy the job while draining the final messages.
+        if (guard)
+            guard->finish(child, status == QProcess::NormalExit && code == 0);
     });
     QStringList args{QStringLiteral("--ocr-component"), action};
     if (action == QLatin1String("import"))
@@ -77,7 +80,7 @@ void OcrComponentJob::start(const QString &action, const QString &file)
 
 void OcrComponentJob::readMessages(QProcess *child)
 {
-    constexpr qint64 maxLine = 64 * 1024;
+    constexpr qint64 maxLine = 64LL * 1024;
     const QPointer<OcrComponentJob> guard(this);
     while (!guard.isNull() && child == m_child && child->canReadLine()) {
         const QByteArray line = child->readLine(maxLine);
