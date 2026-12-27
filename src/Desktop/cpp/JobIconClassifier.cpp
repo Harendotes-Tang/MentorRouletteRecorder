@@ -238,7 +238,7 @@ JobIconClassifier::Result JobIconClassifier::classify(const QImage &crop) const
     std::array<double, kHiddenCount> hidden{};
     for (int h = 0; h < kHiddenCount; ++h) {
         double value = model.hiddenBias[h];
-        for (int f = 0; f < kFeatureCount; ++f)
+        for (size_t f = 0; f < input->size(); ++f)
             value += (*input)[f] * model.inputHidden[(f * kHiddenCount) + h];
         hidden[h] = std::max(0.0, value);
     }
