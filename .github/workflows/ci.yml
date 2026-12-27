@@ -306,7 +306,11 @@ jobs:
             }
             Copy-Item "$stage-updates/BUILD-METADATA.json","$stage-updates/UPDATE-METADATA.json" $out
           }
-          foreach ($file in "$stage.zip", "$root-setup.exe") {
+          $component = "$root-ocr-win-x64.zip"
+          $componentBytes = (Get-Item -LiteralPath $component).Length
+          if ($metadata.ocr_component -cne (Split-Path $component -Leaf) -or
+              $componentBytes -le 0 -or $componentBytes -gt 160MB) { throw 'Unexpected OCR component' }
+          foreach ($file in "$stage.zip", "$root-setup.exe", $component) {
             $expected = "$((Get-FileHash $file).Hash)  $(Split-Path $file -Leaf)"
             if ((Get-Content "$file.sha256" -Raw).Trim() -ne $expected) { throw "Invalid checksum for $file" }
             Copy-Item $file,"$file.sha256" $out

@@ -6206,6 +6206,10 @@ SHA256: %3</translation>
         <source>关闭</source>
         <translation>Close</translation>
     </message>
+    <message>
+        <source>导入截图时，只有点击下载才会从本项目的 GitHub 发布页获取识别组件，失败后可选 GitCode 镜像。也可导入离线组件包。截图只在本机识别，不会上传。</source>
+        <translation>When importing screenshots, the app fetches the OCR component from this project&apos;s GitHub release only if you choose to download it. If that fails, you can try GitCode. You can also import an offline ZIP. Screenshots are processed locally and never uploaded.</translation>
+    </message>
 </context>
 <context>
     <name>DungeonsPage</name>
@@ -11560,6 +11564,26 @@ The image text was read as “%2”; confirm against the original image.</transl
     <message>
         <source>该名称对应多个副本，请按编号选择；暂时无法确认时可保留未知。</source>
         <translation>Several duties have this name. Choose one by ID or leave the duty unknown until you can confirm it.</translation>
+    </message>
+    <message>
+        <source>安装图片识别组件</source>
+        <translation>Install OCR component</translation>
+    </message>
+    <message>
+        <source>识别截图需要下载约 103 MiB 的组件，也可以导入已下载的 ZIP 包。校验通过后会自动继续本次识别。截图只在本机处理，不会上传。</source>
+        <translation>Download the OCR component (about 103 MiB) or import its ZIP file. Recognition resumes after verification. Screenshots stay on this device.</translation>
+    </message>
+    <message>
+        <source>从 GitHub 下载</source>
+        <translation>Download from GitHub</translation>
+    </message>
+    <message>
+        <source>从 GitCode 镜像下载</source>
+        <translation>Download from GitCode</translation>
+    </message>
+    <message>
+        <source>导入离线组件包</source>
+        <translation>Import offline ZIP</translation>
     </message>
 </context>
 <context>
@@ -17272,6 +17296,58 @@ You cannot change the region while listening or collecting evidence.</translatio
         <source>职业未知 / 待补充</source>
         <translation>Job unknown / to fill in</translation>
     </message>
+    <message>
+        <source>正在下载图片识别组件，已下载 %1 / %2 MiB</source>
+        <translation>Downloading OCR component · %1 of %2 MiB</translation>
+    </message>
+    <message>
+        <source>正在下载图片识别组件，已下载 %1 MiB</source>
+        <translation>Downloading OCR component · %1 MiB</translation>
+    </message>
+    <message>
+        <source>正在检查本机图片识别组件…</source>
+        <translation>Checking the local OCR component…</translation>
+    </message>
+    <message>
+        <source>正在校验图片识别组件…</source>
+        <translation>Verifying the OCR component…</translation>
+    </message>
+    <message>
+        <source>正在连接下载源…</source>
+        <translation>Connecting to the download server…</translation>
+    </message>
+    <message>
+        <source>请以普通用户身份重新打开软件，再使用图片识别。</source>
+        <translation>Restart the app without administrator privileges to use OCR.</translation>
+    </message>
+    <message>
+        <source>当前环境已停用下载，请导入离线组件包。</source>
+        <translation>Downloads are disabled. Import an offline component package instead.</translation>
+    </message>
+    <message>
+        <source>无法检查图片识别组件，请重启软件后重试。</source>
+        <translation>Could not check the OCR component. Restart the app and try again.</translation>
+    </message>
+    <message>
+        <source>组件校验失败，请选择匹配当前版本的完整 ZIP 包或重新下载。</source>
+        <translation>Verification failed. Select the complete ZIP for this version or download it again.</translation>
+    </message>
+    <message>
+        <source>下载失败，请检查网络后重试，或改用其他来源。</source>
+        <translation>Download failed. Check your connection and try again, or choose another source.</translation>
+    </message>
+    <message>
+        <source>选择离线图片识别组件包</source>
+        <translation>Select offline OCR package</translation>
+    </message>
+    <message>
+        <source>组件包 (*.zip)</source>
+        <translation>Component package (*.zip)</translation>
+    </message>
+    <message>
+        <source>请选择本机磁盘上的 ZIP 组件包。</source>
+        <translation>Select a component ZIP on a local drive.</translation>
+    </message>
 </context>
 <context>
     <name>mr::IpcBackend</name>
@@ -17492,14 +17568,6 @@ You cannot change the region while listening or collecting evidence.</translatio
         <translation>Image recognition timed out and stopped. Crop the image to just the records, then try again.</translation>
     </message>
     <message>
-        <source>缺少本机图片识别组件，暂时无法识别截图。请使用包含图片识别组件的完整安装包重新安装，也可先导入表格或 JSON。图片只在本机识别，不会上传。</source>
-        <translation>The local image recognition component is missing, so screenshots can&apos;t be recognized for now. Reinstall with the complete installer that includes it, or import a spreadsheet or JSON in the meantime. Images are recognized only on this PC and never uploaded.</translation>
-    </message>
-    <message>
-        <source>本机图片识别文件不完整，暂时无法识别截图。请使用完整安装包修复或重新安装后重试。</source>
-        <translation>The local image recognition files are incomplete, so screenshots can&apos;t be recognized for now. Repair or reinstall with the complete installer, then try again.</translation>
-    </message>
-    <message>
         <source>一次请选择 1 至 %1 张图片。</source>
         <translation>Choose 1 to %1 images at a time.</translation>
     </message>
@@ -17516,16 +17584,8 @@ You cannot change the region while listening or collecting evidence.</translatio
         <translation>Can&apos;t read the image or save a copy for recognition: %1. Save the image again and check that the temporary folder is writable.</translation>
     </message>
     <message>
-        <source>本机图片识别组件无法启动。请使用完整安装包修复或重新安装后重试。</source>
-        <translation>The local image recognition component can&apos;t start. Repair or reinstall with the complete installer, then try again.</translation>
-    </message>
-    <message>
         <source>识别结果超过 8 MiB，已停止。请裁切图片，只保留记录区域后重试。</source>
         <translation>Recognition stopped because the output exceeded 8 MiB. Crop the image to just the records, then try again.</translation>
-    </message>
-    <message>
-        <source>图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。</source>
-        <translation>Image recognition didn&apos;t finish: %1. Check the image and try again; if it still fails, repair the image recognition component with the complete installer.</translation>
     </message>
     <message>
         <source>识别结果过大，已停止。请裁切图片，只保留记录区域后重试。</source>
@@ -17534,6 +17594,22 @@ You cannot change the region while listening or collecting evidence.</translatio
     <message>
         <source>图片识别结果无法读取。%1</source>
         <translation>Image recognition output can&apos;t be read. %1</translation>
+    </message>
+    <message>
+        <source>图片未能完成识别：%1。请检查图片后重试。</source>
+        <translation>Could not finish recognizing %1. Check the image and try again.</translation>
+    </message>
+    <message>
+        <source>缺少本机图片识别组件。请重新选择截图以获取组件，也可先导入表格或 JSON。</source>
+        <translation>The OCR component is missing. Select the screenshot again to get it, or import a spreadsheet or JSON file.</translation>
+    </message>
+    <message>
+        <source>本机图片识别文件不完整。请重新选择截图以修复组件。</source>
+        <translation>Local OCR files are incomplete. Select the screenshot again to repair the component.</translation>
+    </message>
+    <message>
+        <source>本机图片识别组件无法启动。请重新选择截图以检查组件。</source>
+        <translation>The OCR component could not start. Select the screenshot again to check it.</translation>
     </message>
 </context>
 <context>

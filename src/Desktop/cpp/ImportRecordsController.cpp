@@ -8,6 +8,7 @@
 #include "DutyCatalog.h"
 #include "IpcFraming.h"
 #include "JobCatalog.h"
+#include "OcrComponentJob.h"
 #include "OfflineOcrEngine.h"
 
 #include <QClipboard>
@@ -248,10 +249,26 @@ qint64 collectorJsonBytes(const QJsonValue &value)
 
 } // namespace
 
+// The batch on screen is untouched until the Collector has verified a runtime.
+// Keep the clipboard snapshot itself, as its owner can change during a download.
+struct ImportRecordsController::PendingScreenshots {
+    QVariantList sources;
+    QImage image;
+    std::unique_ptr<QTemporaryDir> directory;
+    QString action;
+    QString state;
+    LiveText status;
+    bool mirrorAvailable = false;
+
+    bool choosing() const { return state == QLatin1String("choice") || state == QLatin1String("failed"); }
+};
+
 ImportRecordsController::ImportRecordsController(QObject *parent)
-    : QObject(parent), m_ocr(new OfflineOcrEngine(this)), m_previewClient(new ImportPreviewClient(this))
+    : QObject(parent), m_ocr(new OfflineOcrEngine(this)), m_componentJob(new OcrComponentJob(this)),
+      m_previewClient(new ImportPreviewClient(this))
 {
     initializeImportTemplateResources();
+    connect(this, &ImportRecordsController::changed, this, &ImportRecordsController::statusTextChanged);
     // A 显示时区 change moves the source zone only while the player has not picked
     // one and no batch was read with it; a picked zone, or one rows depend on, stays.
     // A batch on screen keeps its zone, and the next batch takes the default again
@@ -263,6 +280,35 @@ ImportRecordsController::ImportRecordsController(QObject *parent)
             return;
         m_timeZone = next;
         Q_EMIT changed();
+    });
+    connect(m_componentJob, &OcrComponentJob::ready, this, &ImportRecordsController::componentReady);
+    connect(m_componentJob, &OcrComponentJob::failed, this, &ImportRecordsController::componentFailed);
+    connect(m_componentJob, &OcrComponentJob::missing, this, [this] {
+        if (!m_pendingScreenshots || m_pendingScreenshots->choosing())
+            return;
+        if (m_pendingScreenshots->action != QLatin1String("probe")) {
+            componentFailed(QStringLiteral("invalid"));
+            return;
+        }
+        m_pendingScreenshots->state = QStringLiteral("choice");
+        m_pendingScreenshots->status.clear();
+        Q_EMIT changed();
+    });
+    connect(m_componentJob, &OcrComponentJob::progress, this, [this](qint64 bytes, qint64 total) {
+        if (ocrComponentState() != QLatin1String("downloading"))
+            return;
+        m_pendingScreenshots->status = [bytes, total] {
+            const auto mib = [](qint64 n) { return QLocale().toString(static_cast<double>(n) / 1048576.0, 'f', 1); };
+            return total > 0 ? tr("正在下载图片识别组件，已下载 %1 / %2 MiB").arg(mib(bytes), mib(total))
+                             : tr("正在下载图片识别组件，已下载 %1 MiB").arg(mib(bytes));
+        };
+        Q_EMIT statusTextChanged();
+    });
+    connect(m_componentJob, &OcrComponentJob::verifying, this, [this] {
+        if (ocrComponentState() == QLatin1String("downloading")) {
+            m_pendingScreenshots->state = QStringLiteral("verifying");
+            Q_EMIT changed();
+        }
     });
     connect(m_ocr, &OfflineOcrEngine::changed, this, &ImportRecordsController::changed);
     // Emitted just before imageParsed() for the same screenshot.
@@ -332,7 +378,8 @@ void ImportRecordsController::renderCollectorTexts(QVariantMap &row)
 
 bool ImportRecordsController::busy() const
 {
-    return m_ocr->busy() || m_phase == QLatin1String("ocr") || m_phase == QLatin1String("preview") || committing();
+    return m_pendingScreenshots || m_ocr->busy() || m_phase == QLatin1String("ocr")
+        || m_phase == QLatin1String("preview") || committing();
 }
 
 void ImportRecordsController::setBackend(IBackend *backend)
@@ -346,7 +393,23 @@ void ImportRecordsController::setBackend(IBackend *backend)
 
 void ImportRecordsController::setOcrApplicationDirectoryForTesting(const QString &directory)
 {
-    m_ocr->setApplicationDirectoryForTesting(directory);
+    if (!busy() && QFileInfo(directory).isAbsolute())
+        m_testOcrRoot = QDir::cleanPath(directory);
+}
+
+void ImportRecordsController::setOcrComponentStartForTesting(std::function<void(const QString &, const QString &)> start)
+{
+    m_componentStartForTesting = std::move(start);
+}
+
+QString ImportRecordsController::ocrComponentState() const
+{
+    return m_pendingScreenshots ? m_pendingScreenshots->state : QString();
+}
+
+bool ImportRecordsController::ocrMirrorAvailable() const
+{
+    return m_pendingScreenshots && m_pendingScreenshots->mirrorAvailable;
 }
 
 void ImportRecordsController::setNetworkPathCheckForTesting(std::function<bool(const QString &)> isNetwork)
@@ -378,6 +441,13 @@ QString ImportRecordsController::regionName(const QString &region)
 
 QString ImportRecordsController::statusText() const
 {
+    if (m_pendingScreenshots) {
+        if (m_pendingScreenshots->state == QLatin1String("probe"))
+            return tr("正在检查本机图片识别组件…");
+        if (m_pendingScreenshots->state == QLatin1String("verifying"))
+            return tr("正在校验图片识别组件…");
+        return m_pendingScreenshots->status.text();
+    }
     if (m_phase == QLatin1String("ocr"))
         return tr("正在本地识别 %1 / %2：%3").arg(m_ocr->completedImages() + 1).arg(m_ocr->totalImages()).arg(m_ocr->currentFile());
     if (m_phase == QLatin1String("preview"))
@@ -630,8 +700,115 @@ void ImportRecordsController::importFiles(const QVariantList &pathsOrUrls)
     importSources(pathsOrUrls, {}, {});
 }
 
+bool ImportRecordsController::isLocalSource(const QString &path) const
+{
+    int linksLeft = 64;
+    return staysOnLocalDrives(QDir::cleanPath(QFileInfo(path).absoluteFilePath()),
+                              m_networkPath ? m_networkPath : std::function<bool(const QString &)>(systemNetworkPath),
+                              linksLeft);
+}
+
+void ImportRecordsController::startOcrComponent(const QString &action, const QString &file)
+{
+    auto &pending = *m_pendingScreenshots;
+    pending.action = action;
+    pending.status.clear();
+    if (action == QLatin1String("probe"))
+        pending.state = QStringLiteral("probe");
+    else if (action == QLatin1String("import"))
+        pending.state = QStringLiteral("verifying");
+    else {
+        pending.state = QStringLiteral("downloading");
+        pending.status = [] { return tr("正在连接下载源…"); };
+    }
+    const quint64 generation = m_generation;
+    const QPointer<ImportRecordsController> guard(this);
+    Q_EMIT changed();
+    if (guard.isNull() || generation != m_generation)
+        return;
+    if (m_componentStartForTesting)
+        m_componentStartForTesting(action, file);
+    else
+        m_componentJob->start(action, file);
+}
+
+void ImportRecordsController::componentFailed(const QString &code)
+{
+    if (!m_pendingScreenshots || m_pendingScreenshots->choosing())
+        return;
+    auto &pending = *m_pendingScreenshots;
+    if (code == QLatin1String("elevated") || pending.action == QLatin1String("probe")) {
+        // No missing-component result, so no consent prompt or network fallback.
+        m_pendingScreenshots.reset();
+        if (code == QLatin1String("elevated"))
+            m_error = [] { return tr("请以普通用户身份重新打开软件，再使用图片识别。"); };
+        else
+            m_error = [] { return tr("无法检查图片识别组件，请重启软件后重试。"); };
+        Q_EMIT changed();
+        return;
+    }
+    if (pending.action == QLatin1String("github"))
+        pending.mirrorAvailable = true;
+    pending.state = QStringLiteral("failed");
+    if (code == QLatin1String("disabled"))
+        pending.status = [] { return tr("当前环境已停用下载，请导入离线组件包。"); };
+    else if (code == QLatin1String("invalid") || pending.action == QLatin1String("import"))
+        pending.status = [] { return tr("组件校验失败，请选择匹配当前版本的完整 ZIP 包或重新下载。"); };
+    else
+        pending.status = [] { return tr("下载失败，请检查网络后重试，或改用其他来源。"); };
+    Q_EMIT changed();
+}
+
+void ImportRecordsController::componentReady(const QString &root)
+{
+    if (!m_pendingScreenshots || m_pendingScreenshots->choosing())
+        return;
+    const QString directory = localPath(root);
+    if (directory.isEmpty() || !isLocalSource(directory)) {
+        componentFailed(QStringLiteral("invalid"));
+        return;
+    }
+    // Repeat the local-path checks: a selected file may have moved or become
+    // a network link during the wait. Only this submission can use this root.
+    auto pending = std::move(m_pendingScreenshots);
+    importSources(pending->sources, pending->image, std::move(pending->directory), directory);
+}
+
+void ImportRecordsController::downloadOcrComponent(bool mirror)
+{
+    if (!m_pendingScreenshots || !m_pendingScreenshots->choosing() || (mirror && !ocrMirrorAvailable()))
+        return;
+    startOcrComponent(mirror ? QStringLiteral("gitcode") : QStringLiteral("github"));
+}
+
+void ImportRecordsController::chooseOcrComponent()
+{
+    if (!m_pendingScreenshots || !m_pendingScreenshots->choosing())
+        return;
+    const quint64 generation = m_generation;
+    const QPointer<ImportRecordsController> guard(this);
+    const QString path = QFileDialog::getOpenFileName(nullptr, tr("选择离线图片识别组件包"), {}, tr("组件包 (*.zip)"));
+    if (!guard.isNull() && generation == m_generation && !path.isEmpty())
+        importOcrComponent(path);
+}
+
+void ImportRecordsController::importOcrComponent(const QString &zipPath)
+{
+    if (!m_pendingScreenshots || !m_pendingScreenshots->choosing())
+        return;
+    const QString file = localPath(zipPath);
+    if (file.isEmpty() || !isLocalSource(file) || !file.endsWith(QLatin1String(".zip"), Qt::CaseInsensitive)
+        || !QFileInfo(file).isFile()) {
+        m_pendingScreenshots->state = QStringLiteral("failed");
+        m_pendingScreenshots->status = [] { return tr("请选择本机磁盘上的 ZIP 组件包。"); };
+        Q_EMIT changed();
+        return;
+    }
+    startOcrComponent(QStringLiteral("import"), file);
+}
+
 void ImportRecordsController::importSources(const QVariantList &pathsOrUrls, const QImage &clipboardImage,
-                                            std::unique_ptr<QTemporaryDir> clipboardDirectory)
+                                            std::unique_ptr<QTemporaryDir> clipboardDirectory, const QString &verifiedRoot)
 {
     if (busy() || pendingCommitConfirmation() || pathsOrUrls.isEmpty())
         return;
@@ -643,11 +820,7 @@ void ImportRecordsController::importSources(const QVariantList &pathsOrUrls, con
         // Every source on this computer's own disks, as the Collector requires of the ones it
         // reads, checked before anything is read: a screenshot on a network drive, or behind a
         // link that leads onto one, is never opened (audit 2026-11-03 I3-4).
-        int linksLeft = 64;
-        if (!path.isEmpty() && !nextKind.isEmpty()
-            && !staysOnLocalDrives(QDir::cleanPath(QFileInfo(path).absoluteFilePath()),
-                                   m_networkPath ? m_networkPath : std::function<bool(const QString &)>(systemNetworkPath),
-                                   linksLeft)) {
+        if (!path.isEmpty() && !nextKind.isEmpty() && !isLocalSource(path)) {
             fail(collector_text::live(collector_text::textRef("import.preview.path_not_local"), QString()));
             return;
         }
@@ -682,6 +855,26 @@ void ImportRecordsController::importSources(const QVariantList &pathsOrUrls, con
             fail(LiveText([] { return tr("同一批次最多 %1 张截图；原批次已保留。").arg(OfflineOcrEngine::MaxImages); }));
             return;
         }
+        if (m_testOcrRoot.isEmpty()) {
+            // A download can outlive either the selected files or the verified
+            // directory. Reject them before beginInput can replace a table.
+            QString error = clipboardDirectory ? QString() : OfflineOcrEngine::inputFileError(files);
+            if (error.isEmpty() && !verifiedRoot.isEmpty())
+                error = OfflineOcrEngine::dependencyError(verifiedRoot);
+            if (!error.isEmpty()) {
+                m_error = LiveText::verbatim(error);
+                Q_EMIT changed();
+                return;
+            }
+        }
+        if (verifiedRoot.isEmpty() && m_testOcrRoot.isEmpty()) {
+            m_pendingScreenshots = std::make_unique<PendingScreenshots>();
+            m_pendingScreenshots->sources = pathsOrUrls;
+            m_pendingScreenshots->image = clipboardImage;
+            m_pendingScreenshots->directory = std::move(clipboardDirectory);
+            startOcrComponent(QStringLiteral("probe"));
+            return;
+        }
         if (append) {
             m_screenshotStaging.begin(files, m_phase);
             m_error.clear();
@@ -692,7 +885,8 @@ void ImportRecordsController::importSources(const QVariantList &pathsOrUrls, con
             m_sourceImages = files;
         }
         m_phase = QStringLiteral("ocr");
-        if (!m_ocr->startInput(files, clipboardImage, std::move(clipboardDirectory))) {
+        if (!m_ocr->startInput(files, clipboardImage, std::move(clipboardDirectory),
+                               verifiedRoot.isEmpty() ? m_testOcrRoot : verifiedRoot)) {
             if (append) {
                 discardAppend(m_error);
             } else {
@@ -1525,6 +1719,12 @@ void ImportRecordsController::cancel()
     if (committing() || pendingCommitConfirmation())
         return;
     ++m_generation;
+    if (m_pendingScreenshots) {
+        m_pendingScreenshots.reset();
+        m_componentJob->cancel();
+        Q_EMIT changed();
+        return;
+    }
     m_previewClient->cancel();
     if (m_screenshotStaging.active()) {
         // 先退出 OCR/preview 阶段，使进程的迟到终结信号不会触碰旧批次。

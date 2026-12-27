@@ -88,7 +88,7 @@
 | OS | Windows 10 64 ビット版 1809（ビルド 17763）以降、または Windows 11。Windows 11 ARM では x64 エミュレーションで使用できますが、パケットキャプチャは未検証です |
 | 自動記録 | 中国版またはグローバル版のクライアントと [Npcap](https://npcap.com/)。*WinPcap API-compatible Mode* の有効化が必要です |
 | 音声読み上げ | Windows の N エディションではメディア機能パックが必要です |
-| ランタイム | インストーラーと ZIP には .NET、Qt、オフライン OCR のランタイムが含まれています |
+| ランタイム | インストーラーと ZIP には .NET と Qt が含まれます。画像認識は必要なときに追加できます。 |
 
 1. [GitHub の正式版](https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/latest)から
    `MentorRecorder-<バージョン>-setup.exe` をダウンロードします。[GitCode ミラー](https://gitcode.com/Harendotes-Tang/MentorRouletteRecorder/releases)からもインストーラーをダウンロードできます。
@@ -145,7 +145,11 @@
 
 ## オフラインのスクリーンショット OCR
 
-CPU で動作する文字認識と、小型のジョブアイコン分類器を同梱しています。Python のインストールや GPU の設定は不要です。RapidOCR 3.10.0 と ONNX Runtime 1.32.0 を使い、
+スクリーンショットの選択、ドロップ、貼り付け時に画像認識コンポーネントがなければ、GitHub からダウンロードできます（約 103 MiB）。失敗時は GitCode ミラーを選べます。
+オフライン環境では同じバージョンのリリースから `MentorRecorder-<バージョン>-ocr-win-x64.zip` を入手し、展開せずに「オフライン ZIP を読み込む」を選びます。
+検証後は認識が自動で再開し、次回からオフラインで使えます。更新時には検証に通った互換コンポーネントを再利用します。表や JSON には不要です。
+
+画像は端末の CPU で認識します。小型のジョブアイコン分類器はアプリに含まれています。Python のインストールや GPU の設定は不要です。RapidOCR 3.10.0 と ONNX Runtime 1.32.0 を使い、
 この PC 上で文字とその座標を認識し、表のレイアウトとジョブアイコンを組み合わせてプレビューを作成します。解像度の低い画像、見慣れないレイアウト、記号、ジョブの候補は人による確認が必要です。
 
 ![オフライン OCR の構成。文字とアイコンの認識からプレビューでの確認まで](docs/ocr/local-ocr.svg)

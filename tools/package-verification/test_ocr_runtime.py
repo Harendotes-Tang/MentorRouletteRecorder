@@ -10,8 +10,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
+AST_FIXTURE = Path(__file__).with_name("package-script-ast.ps1").resolve()
 
 
 def ps(value):
@@ -76,6 +78,58 @@ class OcrRuntimeTests(unittest.TestCase):
                                     for path in (target / "ocr").rglob("*") if path.is_file()})
         for file in self.manifest["files"]:
             self.assertEqual(file["sha256"], hashlib.sha256((target / "ocr" / file["path"]).read_bytes()).hexdigest())
+
+    def test_component_archive_has_only_the_pinned_files_manifest_and_matching_checksum(self):
+        archive = self.root / "MentorRecorder-9.9.9-ocr-win-x64.zip"
+        package = f"""
+. {ps(AST_FIXTURE)}
+$env:MR_OCR_DIR = {ps(self.runtime)}
+$RepoRoot = $repo
+$OutputRoot = {ps(self.root)}
+$Version = '9.9.9'
+Invoke-Expression (Get-Assignments @('$OcrZipPath', '$OcrZipHashPath', '$ForbiddenMediaPatterns'))
+Invoke-Expression (Get-FunctionDefinitions @('New-OcrComponentArchive', 'Get-ArtifactChecksumLine',
+    'Assert-NoForbiddenPayload', 'Test-ForbiddenMediaFile', 'Assert-NoLocalPathLeak'))
+New-OcrComponentArchive $OcrZipPath
+Get-ArtifactChecksumLine $OcrZipPath | Set-Content -LiteralPath $OcrZipHashPath -Encoding ascii
+"""
+        self.run_ps(package)
+        expected = {"ocr/" + f["path"]: (self.runtime / f["path"]).read_bytes() for f in self.manifest["files"]}
+        expected["ocr/OCR-DEPENDENCIES.json"] = self.manifest_path.read_bytes()
+        with zipfile.ZipFile(archive) as z:
+            self.assertCountEqual(z.namelist(), expected)
+            for name, data in expected.items():
+                self.assertEqual(z.read(name), data)
+        checksum = archive.with_name(archive.name + ".sha256")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.assertEqual(checksum.read_text().strip(), f"{digest}  {archive.name}")
+        archive.unlink()
+        (self.runtime / "local-ai-ocr.exe").write_bytes(b"changed")
+        self.assertIn("固定清单不一致", self.run_ps(package, expect_success=False))
+        self.assertFalse(archive.exists())
+
+    def test_base_package_refuses_a_bundled_runtime(self):
+        stage = self.root / "stage"
+        for name in (
+            "MentorRecorder.Collector.exe", "MentorRecorder.Desktop.exe", "Qt6Multimedia.dll",
+            "multimedia/windowsmediaplugin.dll", "LICENSE", "THIRD_PARTY_NOTICES.md",
+            "README.md", "README.zh-TW.md", "README.en.md", "README.ja.md", "CHANGELOG.md",
+            "SOURCE_CODE.md", "BUILD-METADATA.json", "SHA256SUMS.txt", "docs/privacy-boundary.md",
+            "docs/release-checklist.md", "docs/third-party-licenses.md",
+        ):
+            file = stage / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        check = f"""
+. {ps(AST_FIXTURE)}
+$stage = {ps(stage)}
+Invoke-Expression (Get-Assignments @('$PackagedRootDocs'))
+Invoke-Expression (Get-FunctionDefinitions @('Assert-RequiredContent'))
+Assert-RequiredContent $stage
+"""
+        self.run_ps(check)
+        (stage / "ocr").mkdir()
+        self.assertIn("OCR", self.run_ps(check, expect_success=False))
 
     def test_manifest_rejects_pillow_math_even_if_pinned(self):
         entry = dict(self.manifest["files"][0], path="_internal/PIL/_imaging.cp312-win_amd64.pyd")

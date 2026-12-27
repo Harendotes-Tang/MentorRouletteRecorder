@@ -812,14 +812,14 @@ MotionDialog {
     Shortcut {
         sequences: [StandardKey.Find]
         enabled: root.opened && !root.editing
-        onActivated: toolbar.focusSearch()
+        onActivated: root.panes.searchBar.focusSearch()
     }
     // Ctrl + S saves the form (Design: Ctrl + S 保存), wherever in the dialog the focus is.
     Shortcut {
         objectName: "dutyCommunitySaveShortcut"
         sequences: [StandardKey.Save]
         enabled: root.opened && root.editing
-        onActivated: editor.save()
+        onActivated: root.panes.editorPane.save()
     }
 
     // ------------------------------------------------------------ filters --
@@ -1178,7 +1178,7 @@ MotionDialog {
         confirmingDelete = false
         basket = []
         note = ""
-        submission.copiedBody = ""
+        if (panes) panes.submissionPane.copiedBody = ""
         open()
     }
 
@@ -1301,7 +1301,7 @@ MotionDialog {
     function startEdit(row) {
         tab = "local"
         mode = "edit"
-        editor.edit(row)
+        panes.editorPane.edit(row)
     }
 
     function mutate(action, args, nextId) {
@@ -1324,7 +1324,7 @@ MotionDialog {
                         refusedSaves = refusedSaves.concat([{ args: args, reason: reason }])
                     } else {
                         startEdit(args)
-                        editor.refusal = reason
+                        panes.editorPane.refusal = reason
                     }
                 }
                 return
@@ -1347,7 +1347,7 @@ MotionDialog {
         if (!refused || editing) return
         dismissRefused()
         startEdit(refused.args)
-        editor.refusal = refused.reason
+        panes.editorPane.refusal = refused.reason
     }
     function toggleFavorite(row) {
         if (favoriteBusy) return
@@ -1458,7 +1458,7 @@ MotionDialog {
         const picked = batch(ids)
         if (!picked.length) { note = statusText("invalid_submission"); return }
         mode = "submit"
-        submission.start(picked)
+        panes.submissionPane.start(picked)
     }
     /// 撤回发布: the given entries this library published, without what they link to (a
     /// withdrawn reminder leaves its macros published).
@@ -1466,7 +1466,7 @@ MotionDialog {
         const picked = ids.filter(withdrawable).map(id => ({ content: publicById[id] }))
         if (!picked.length) { note = statusText("invalid_withdrawal"); return }
         mode = "submit"
-        submission.start(picked, "withdraw")
+        panes.submissionPane.start(picked, "withdraw")
     }
     function importFile() {
         const file = service.pickImport()
@@ -1651,7 +1651,21 @@ MotionDialog {
     readonly property bool onboarding: !remote && localRows.length === 0 && !editing
     readonly property bool publicBlank: remote && listedPublicRows.length === 0
 
-    contentItem: ColumnLayout {
+    // The dashboard and floating window need local reminders from startup.
+    // Only build the library UI on first open. Keep it for pending replies and drafts.
+    readonly property LibraryPanes panes: paneLoader.item as LibraryPanes
+    onAboutToShow: paneLoader.active = true
+    contentItem: Loader {
+        id: paneLoader
+        active: false
+        focus: true
+        sourceComponent: LibraryPanes {}
+    }
+
+    component LibraryPanes: ColumnLayout {
+        readonly property alias searchBar: toolbar
+        readonly property alias editorPane: editor
+        readonly property alias submissionPane: submission
         spacing: 0
 
         RowLayout {
@@ -2194,6 +2208,6 @@ MotionDialog {
     function compareSource() { compare.show() }
     /// 来源更新对比: the content fields and the licence that changed between the version this
     /// entry came from and the newer public one, named in words as the submission names them.
-    readonly property string sourceChanges: !source || !current || !current.upstream ? ""
-        : submission.comparisonText(Match.differences(current.upstream, source, source.license), source.type)
+    readonly property string sourceChanges: !panes || !source || !current || !current.upstream ? ""
+        : panes.submissionPane.comparisonText(Match.differences(current.upstream, source, source.license), source.type)
 }

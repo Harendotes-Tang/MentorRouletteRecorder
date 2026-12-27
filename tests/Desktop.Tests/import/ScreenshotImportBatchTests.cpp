@@ -12,6 +12,7 @@
 #include "IpcFraming.h"
 #include "JobCatalog.h"
 #include "JobIconClassifier.h"
+#include "OcrComponentJob.h"
 #include "OfflineOcrEngine.h"
 
 #include <QApplication>
@@ -801,6 +802,167 @@ private Q_SLOTS:
         QCOMPARE(controller.sourceImageCount(), 1);
         QCOMPARE(controller.errorText(),
                  QString::fromUtf8("加入新截图后这批记录太大，无法校验。未添加新记录，原批次已保留；请把新截图放到下一批导入。"));
+    }
+
+    void componentPromptRequiresConsentAndCancelKeepsPreview()
+    {
+        ScreenshotImportBench bench;
+        QVERIFY(bench.ready());
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        QStringList actions;
+        controller.setOcrComponentStartForTesting([&](const QString &action, const QString &file) {
+            QVERIFY(file.isEmpty()); // No screenshot path is ever sent to the component helper.
+            actions.append(action);
+        });
+        auto *job = controller.findChild<mr::OcrComponentJob *>();
+        QVERIFY(job);
+        controller.importText(QStringLiteral("副本\t职业\n合成副本\t战士"));
+        answer(backend, preview());
+        controller.setRowSelected(0, true);
+        const auto rows = controller.rows();
+        QVERIFY(controller.previewValid());
+        ImportThemeState theme;
+        ImportDialogScene scene(controller, theme);
+        QVERIFY2(scene.open(1100, 720, "OcrComponent.qml"), qPrintable(scene.qml.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QVERIFY(actions.isEmpty());
+        controller.importFiles({QUrl::fromLocalFile(bench.screenshot(QStringLiteral("source.png")))});
+        QCOMPARE(actions, QStringList{"probe"});
+        controller.downloadOcrComponent(false);
+        Q_EMIT job->missing();
+        controller.downloadOcrComponent(true); // Mirror only follows a failed GitHub attempt.
+        QCOMPARE(actions.size(), 1);
+        QTRY_VERIFY(scene.find("importOcrDownload") && scene.find("importOcrDownload")->isVisible());
+        auto *mirror = scene.find("importOcrMirror");
+        auto *purpose = scene.find("importOcrPurpose");
+        QVERIFY(mirror && !mirror->isVisible() && purpose);
+        QVERIFY(purpose->property("text").toString().contains("103 MiB"));
+        QVERIFY(scene.find("importOcrOffline")->isVisible());
+        const QString evidence = qEnvironmentVariable("MR_IMPORT_ENTRY_SCREENSHOTS");
+        if (!evidence.isEmpty()) {
+            QVERIFY(QDir().mkpath(evidence));
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(QDir(evidence).filePath(QStringLiteral("ocr-consent.png"))));
+        }
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(scene.find("importOcrDownload")));
+        QTRY_COMPARE(actions.last(), QStringLiteral("github"));
+        Q_EMIT job->progress(1048576, 0);
+        QVERIFY(controller.statusText().contains("MiB"));
+        Q_EMIT job->failed(QStringLiteral("download"));
+        QTRY_VERIFY(mirror->isVisible() && mirror->width() > 0);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(mirror));
+        QTRY_COMPARE(actions.last(), QStringLiteral("gitcode"));
+        Q_EMIT job->progress(1048576, 2097152);
+        QVERIFY(controller.statusText().contains(" / "));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!controller.busy());
+        Q_EMIT job->ready(bench.path("test-app")); // Late completion cannot take over the table.
+        QVERIFY(controller.previewValid());
+        QCOMPARE(controller.rows(), rows);
+        QCOMPARE(controller.selectedCount(), 1);
+        QCOMPARE(backend.calls.size(), 1);
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+    }
+
+    void componentImportResumesOnlyTheOriginalClipboardAndRechecksTheNextBatch()
+    {
+        ScreenshotImportBench bench;
+        QVERIFY(bench.ready());
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        QStringList actions;
+        const QString zip = bench.path("component.zip");
+        createFile(zip, "test archive");
+        controller.setOcrComponentStartForTesting([&](const QString &action, const QString &file) {
+            QCOMPARE(file, action == "import" ? zip : QString());
+            actions.append(action);
+        });
+        auto *job = controller.findChild<mr::OcrComponentJob *>();
+        QVERIFY(job);
+        QGuiApplication::clipboard()->setImage(syntheticImportImage());
+        controller.pasteClipboard();
+        QGuiApplication::clipboard()->setText(QStringLiteral("replaced"));
+        QCOMPARE(actions, QStringList{"probe"});
+        Q_EMIT job->missing();
+        controller.importOcrComponent(QStringLiteral("//server/share/remote.zip"));
+        QCOMPARE(actions.size(), 1);
+        controller.importOcrComponent(zip);
+        QCOMPARE(actions.last(), QStringLiteral("import"));
+        Q_EMIT job->failed(QStringLiteral("invalid"));
+        QCOMPARE(controller.ocrComponentState(), QStringLiteral("failed"));
+        controller.importOcrComponent(zip);
+        QCOMPARE(actions.size(), 3);
+        QVERIFY(backend.calls.isEmpty());
+        Q_EMIT job->ready(bench.path("test-app"));
+        Q_EMIT job->ready(bench.path("test-app"));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 1, 10000);
+        echo(backend, "clipboard");
+        const QString original = controller.currentEvidence().value("source_image").toString();
+        QVERIFY(QFileInfo::exists(original));
+        const QString next = bench.screenshot("next.png");
+        controller.importFiles({next});
+        QCOMPARE(actions.last(), QStringLiteral("probe"));
+        Q_EMIT job->ready(bench.path("test-app"));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 2, 10000);
+        echo(backend, "append");
+        QCOMPARE(controller.sourceImageCount(), 2);
+        QCOMPARE(actions.size(), 4);
+        controller.reset();
+        QVERIFY(!QFileInfo::exists(original));
+    }
+
+    void componentDownloadRechecksInputsBeforeReplacingTable()
+    {
+        ScreenshotImportBench bench;
+        QVERIFY(bench.ready());
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.setOcrComponentStartForTesting([](const QString &, const QString &) {});
+        auto *job = controller.findChild<mr::OcrComponentJob *>();
+        QVERIFY(job);
+        controller.importText(QStringLiteral("副本\t职业\n合成副本\t战士"));
+        answer(backend, preview());
+        controller.setRowSelected(0, true);
+        const auto original = controller.rows();
+        for (bool truncateImage : {true, false}) {
+            const QString image = bench.screenshot("pending.png");
+            controller.importFiles({image});
+            Q_EMIT job->missing();
+            controller.downloadOcrComponent(false);
+            QCOMPARE(controller.ocrComponentState(), QStringLiteral("downloading"));
+            if (truncateImage)
+                createFile(image, {});
+            Q_EMIT job->ready(bench.path(truncateImage ? "test-app" : "removed"));
+            QVERIFY(!controller.busy() && controller.previewValid() && !controller.errorText().isEmpty());
+            QCOMPARE(controller.rows(), original);
+            QCOMPARE(controller.selectedCount(), 1);
+            QCOMPARE(backend.calls.size(), 1);
+        }
+    }
+
+    void componentDownloadRechecksLocalPathsBeforeResuming()
+    {
+        ScreenshotImportBench bench;
+        QVERIFY(bench.ready());
+        mr::ImportRecordsController controller;
+        controller.setOcrComponentStartForTesting([](const QString &, const QString &) {});
+        auto *job = controller.findChild<mr::OcrComponentJob *>();
+        QVERIFY(job);
+        controller.importFiles({bench.screenshot("before.png")});
+        Q_EMIT job->missing();
+        controller.downloadOcrComponent(false);
+        Q_EMIT job->verifying();
+        QCOMPARE(controller.ocrComponentState(), QStringLiteral("verifying"));
+        controller.setNetworkPathCheckForTesting([](const QString &path) { return path.endsWith("before.png"); });
+        Q_EMIT job->ready(bench.path("test-app"));
+        QVERIFY(!controller.busy());
+        QVERIFY(!controller.errorText().isEmpty());
+        QVERIFY(controller.sourceKind().isEmpty());
     }
 
     void unavailableEngineDoesNotWriteHistory()

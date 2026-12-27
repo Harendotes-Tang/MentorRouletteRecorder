@@ -1564,6 +1564,28 @@ begin
     Result := '';
 end;
 
+// The new Collector checks the old tree against its embedded inventory. This
+// runs only after commit, while the previous payload is still in the protected
+// backup. Neither the old Collector nor the old OCR executable is launched.
+procedure ReuseVerifiedOcr;
+var
+  Saved, Target, Dir: String;
+  Code: Integer;
+begin
+  if (UpgradeBackup = '') or (not BackupStaged) then Exit;
+  Saved := AddBackslash(UpgradeBackup) + 'ocr';
+  Dir := ExpandConstant('{app}');
+  Target := AddBackslash(Dir) + 'ocr';
+  if not DirExists(Saved) then Exit;
+  if not Exec(AddBackslash(Dir) + 'MentorRecorder.Collector.exe',
+      '--ocr-component verify-legacy "' + Saved + '"', Dir, SW_HIDE, ewWaitUntilTerminated, Code) then Exit;
+  if Code <> 0 then Exit;
+  if RenameFile(Saved, Target) then
+    Log('Reused verified offline OCR component.')
+  else
+    Log('OCR component could not be restored. It remains available on demand.');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   DataRoot: String;
@@ -1587,6 +1609,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     UpgradeCommitted := True;
+    ReuseVerifiedOcr;
     DataRoot := OriginalUserLocalAppData;
     if DataRoot = '' then
       DataRoot := ExpandConstant('{localappdata}');

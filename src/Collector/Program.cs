@@ -14,6 +14,7 @@ using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Import;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Profiles;
 using MentorRecorder.Collector.Replay;
@@ -36,6 +37,7 @@ namespace MentorRecorder.Collector;
 ///   <item><description><c>--capture-trace</c> records one live session as a sanitized,
 ///   opcode-level trace file, and <c>--trace-report</c> reads that file back;</description></item>
 ///   <item><description><c>--pipe-name-only</c> prints the pipe name the Desktop must connect to;</description></item>
+///   <item><description><c>--ocr-component</c> verifies or acquires the pinned local OCR component without opening the database.</description></item>
 ///   <item><description><c>--version</c> prints the version banner.</description></item>
 /// </list>
 ///
@@ -189,6 +191,11 @@ public static class Program
     {
         ArgumentNullException.ThrowIfNull(args);
         UseUtf8Console();
+
+        // This short-lived child owns only a component operation. Do not accept
+        // the server's database, pipe or capture flags in this mode.
+        if (args is ["--ocr-component", ..])
+            return OcrComponentCli.RunAsync(args).GetAwaiter().GetResult();
 
         CommandLineOptions options;
         try

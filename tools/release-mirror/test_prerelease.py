@@ -33,7 +33,10 @@ class PrereleaseTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.paths, self.hashes = {}, {}
-        for name in NAMES:
+        self.add_assets(NAMES)
+
+    def add_assets(self, names):
+        for name in names:
             data = name.encode()
             if name.endswith(".sha256"):
                 data = (self.hashes[name[:-7]][1] + "  " + name[:-7] + "\n").encode()
@@ -152,6 +155,12 @@ class PrereleaseTests(unittest.TestCase):
                 return release
         mirror = m.RemoteMirror(Api(), TAG, Path(self.temp.name))
         mirror.verify_release(BETA)
+        component = "MentorRecorder-1.7.3-beta.3-ocr-win-x64.zip"
+        source = {**BETA, "assets": [*release["assets"], {"name": component}, {"name": component + ".sha256"}]}
+        with self.assertRaisesRegex(m.MirrorError, "missing required attachments"):
+            mirror.verify_release(source)
+        release["assets"] = source["assets"]
+        mirror.verify_release(source)
         for change in ({"prerelease": False}, {"release_status": "latest"}, {"assets": []},
                        {"tag_name": "v1.7.3-beta.2"}, {"body": "modified"}):
             release = {**BETA, "release_status": "pre", "assets": [{"name": n} for n in NAMES], **change}
@@ -159,9 +168,46 @@ class PrereleaseTests(unittest.TestCase):
                 mirror.verify_release(BETA)
 
     def test_successful_source_and_mirror_are_verified_end_to_end(self):
+        self.sync_originals()
+
+    def test_detached_ocr_pair_must_match_and_be_verified_without_formal_metadata(self):
+        component = "MentorRecorder-1.7.3-beta.3-ocr-win-x64.zip"
+        checksum = component + ".sha256"
+        self.add_assets((component, checksum))
+        self.sync_originals()
+        self.paths[checksum].write_text(self.hashes[ZIP][1] + "  " + component)
+        with self.assertRaisesRegex(m.MirrorError, "checksum mismatch"):
+            m.validate_source(TAG, COMMIT, self.paths, self.hashes)
+        for missing in (component, checksum):
+            incomplete = {k: v for k, v in self.paths.items() if k != missing}
+            with self.subTest(missing=missing), self.assertRaises(m.MirrorError):
+                m.validate_source(TAG, COMMIT, incomplete, self.hashes)
+
+    def test_build_metadata_checks_ocr_without_becoming_a_mirror_asset(self):
+        component = "MentorRecorder-1.7.3-beta.3-ocr-win-x64.zip"
+        self.sync_originals(build={"version": TAG[1:]})
+        with self.assertRaisesRegex(m.MirrorError, "OCR component"):
+            self.sync_originals(build={"ocr_component": component})
+        self.add_assets((component, component + ".sha256"))
+        with self.assertRaisesRegex(m.MirrorError, "OCR component"):
+            self.sync_originals(build={"ocr_component": ZIP})
+        self.sync_originals(build={"ocr_component": component})
+
+    def test_prerelease_build_metadata_requires_the_original_github_digest(self):
+        for digest in (None, "sha256:" + "0" * 64):
+            with self.subTest(digest=digest), self.assertRaisesRegex(m.MirrorError, "digest"):
+                self.sync_originals(build={}, override={"digest": digest})
+
+    def sync_originals(self, *, build=None, override=None):
         source = {**BETA, "assets": [{"name": n, "size": self.hashes[n][0],
-                                       "digest": "sha256:" + self.hashes[n][1]} for n in NAMES]}
-        files = {n: self.paths[n].read_bytes() for n in NAMES}
+                                       "digest": "sha256:" + self.hashes[n][1]} for n in self.paths]}
+        files = {n: path.read_bytes() for n, path in self.paths.items()}
+        if build is not None:
+            body = json.dumps(build).encode()
+            files[m.LEGACY_METADATA] = body
+            source["assets"].append({"name": m.LEGACY_METADATA, "size": len(body),
+                                     "digest": "sha256:" + hashlib.sha256(body).hexdigest(), **(override or {})})
+        downloaded = set()
         class Api:
             def api(self, url, **kwargs):
                 if url == m.GH + "/releases/tags/" + TAG:
@@ -173,13 +219,22 @@ class PrereleaseTests(unittest.TestCase):
                 raise AssertionError("Unexpected request")
             def download(inner, url, path, limit, hosts):
                 name = url.rsplit("/", 1)[1]
+                downloaded.add(name)
+                if name == m.LEGACY_METADATA:
+                    self.assertEqual(limit, 16 * 1024)
                 path.write_bytes(files[name])
-                return self.hashes[name]
+                return len(files[name]), hashlib.sha256(files[name]).hexdigest()
         with patch.object(m, "RemoteMirror") as remote:
             remote.return_value = BetaMirror()
             remote.return_value.verify_release = unittest.mock.Mock()
-            self.assertEqual(m.synchronize(Api(), TAG, Path(self.temp.name)), TAG)
+            try:
+                self.assertEqual(m.synchronize(Api(), TAG, Path(self.temp.name)), TAG)
+            except m.MirrorError:
+                remote.assert_not_called()
+                raise
+            self.assertEqual(downloaded, set(files))
             remote.return_value.verify_release.assert_called_once_with(source)
+            self.assertEqual(remote.return_value.contents, self.hashes)
 
     def test_edited_release_notes_reach_the_existing_mirror(self):
         """The `release: edited` run after a complete beta mirror: copy the text, upload nothing."""

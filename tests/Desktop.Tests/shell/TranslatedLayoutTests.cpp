@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFont>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -113,7 +114,7 @@ void TranslatedLayoutTests::initTestCase()
     registerSceneQmlTypes();
 }
 
-// A language switch rebuilds the three status rows. At minimum window size the
+// A status read or language switch should update the existing rows. At minimum window size the
 // capture label must fit alongside the long network recovery message.
 void TranslatedLayoutTests::sidebarStatusFitsAfterLanguageSwitch()
 {
@@ -130,6 +131,10 @@ void TranslatedLayoutTests::sidebarStatusFitsAfterLanguageSwitch()
     window->resize(window->minimumSize());
     QTRY_COMPARE(window->size(), window->minimumSize());
     QTRY_VERIFY(scene.app->recording()->recovering());
+    const QPointer<QQuickItem> radio = scene.item(QStringLiteral("sidebarValue_radio"), true);
+    QVERIFY(radio);
+    emit scene.app->statusChanged();
+    QCOMPARE(scene.item(QStringLiteral("sidebarValue_radio"), true), radio.data());
 
     const auto fits = [window](const QQuickItem *item) {
         return item && item->isVisible() && item->width() > 0 && item->height() > 0
@@ -169,7 +174,8 @@ void TranslatedLayoutTests::sidebarStatusFitsAfterLanguageSwitch()
             ? QStringLiteral("Finding a network path automatically") : QCoreApplication::translate("Main", "自动寻找网络路径");
         QCOMPARE(scene.item(QStringLiteral("sidebarLabel_radio"), true)->property("text").toString(),
                  QString::fromUtf8(locale.label));
-        QCOMPARE(scene.item(QStringLiteral("sidebarValue_radio"), true)->property("text").toString(), expectedStatus);
+        QCOMPARE(scene.item(QStringLiteral("sidebarValue_radio"), true), radio.data());
+        QCOMPARE(radio->property("text").toString(), expectedStatus);
     }
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }

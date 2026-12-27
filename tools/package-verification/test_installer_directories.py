@@ -364,6 +364,19 @@ class UpgradeTransactionTests(unittest.TestCase):
             for language in ("english", "chinesesimplified", "chinesetraditional", "japanese"):
                 self.assertIn("%1", custom_messages()[f"{language}.{key}"])
 
+    def test_legacy_ocr_reused_only_after_commit_and_validation_by_new_collector(self):
+        commit = routine(self.code, "CurStepChanged")
+        self.assertLess(commit.index("UpgradeCommitted := True"), commit.index("ReuseVerifiedOcr;"))
+        reuse = routine(self.code, "ReuseVerifiedOcr")
+        self.assertIn("Saved := AddBackslash(UpgradeBackup) + 'ocr'", reuse)
+        self.assertIn("Dir := ExpandConstant('{app}')", reuse)
+        self.assertIn("Exec(AddBackslash(Dir) + 'MentorRecorder.Collector.exe'", reuse)
+        self.assertIn('--ocr-component verify-legacy "', reuse)
+        self.assertIn("ewWaitUntilTerminated, Code) then Exit", reuse)
+        self.assertLess(reuse.index("if Code <> 0 then Exit"), reuse.index("RenameFile(Saved, Target)"))
+        self.assertNotIn("local-ai-ocr.exe", reuse)
+        self.assertNotIn("ReuseVerifiedOcr", self.stage)
+
     def test_moved_entries_are_renamed_never_copied(self):
         # A copy-and-delete would read through a junction at a cleared name (audit 2026-12-02, N2-2).
         for call in ("FileCopy", "CopyFile", "DelTree("):

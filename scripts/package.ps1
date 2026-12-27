@@ -12,11 +12,12 @@
       4. 补齐 MinGW 运行时、许可证、README、docs 与校验和
       5. 断言输出中不含 Npcap、deucalion 注入载荷、合成协议档案、数据库、日志，
          也不含 FFmpeg（在线语音只播 WAV，只随包 Windows 多媒体后端）
-      6. -Verify：把 zip 解到临时目录，在解包后的目录中运行
+      6. 生成独立的离线 OCR 组件包与校验文件，安装器和便携 ZIP 不含 OCR 运行时
+      7. -Verify：把两个 ZIP 解到不同的临时目录，分别验证 OCR 实际识别以及
          Collector --version / --capture-doctor --json、Desktop --screenshot 与
          Desktop --speech-selftest，以此证明运行时依赖完整
 
-    产物：artifacts/<name>/、<name>.zip、<name>.zip.sha256，可用时另出 Inno Setup 安装器。
+    产物：artifacts/<name>/、便携 ZIP、OCR 组件 ZIP、对应 SHA256，可用时另出 Inno Setup 安装器。
     退出码：0 表示打包完成；非 0 表示某一步骤或断言失败。
 
 .EXAMPLE
@@ -135,6 +136,8 @@ $StageDir = Join-Path $OutputRoot $ArtifactName
 $CollectorStage = Join-Path $OutputRoot '_collector_publish'
 $ZipPath = Join-Path $OutputRoot ($ArtifactName + '.zip')
 $ZipHashPath = $ZipPath + '.sha256'
+$OcrZipPath = Join-Path $OutputRoot ("MentorRecorder-{0}-ocr-win-x64.zip" -f $Version)
+$OcrZipHashPath = $OcrZipPath + '.sha256'
 $SourceNotePath = Join-Path $StageDir 'SOURCE_CODE.md'
 $BuildMetadataPath = Join-Path $StageDir 'BUILD-METADATA.json'
 $HashPath = Join-Path $StageDir 'SHA256SUMS.txt'
@@ -264,6 +267,28 @@ function Add-OffscreenPlatformPlugin([string]$TargetDir) {
     Assert-File $source '缺少 Qt offscreen 平台插件'
     New-Item -ItemType Directory -Path $platformDir -Force | Out-Null
     Copy-Item -LiteralPath $source -Destination (Join-Path $platformDir 'qoffscreen.dll') -Force
+}
+
+function Remove-UnusedQuickStyles([string]$TargetDir) {
+    # main.cpp selects Basic before creating the QML engine. windeployqt also
+    # copies the optional imports from Controls/qmldir, even with --no-<module>.
+    $controls = $TargetDir
+    foreach ($part in 'qml', 'QtQuick', 'Controls') {
+        $controls = Join-Path $controls $part
+        if ((Get-Item -LiteralPath $controls -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "拒绝沿重解析点清理 Qt 样式: $controls"
+        }
+    }
+    Assert-File (Join-Path $controls 'Basic\qmldir') '缺少 Qt Quick Controls Basic 模块'
+    Assert-File (Join-Path $controls 'Basic\qtquickcontrols2basicstyleplugin.dll') '缺少 Qt Quick Controls Basic 插件'
+    Assert-File (Join-Path $TargetDir 'Qt6QuickControls2Basic.dll') '缺少 Qt Quick Controls Basic 运行库'
+
+    # Keep shared implementation modules, native dialogs and any new SDK imports.
+    foreach ($style in 'Fusion', 'Imagine', 'Material', 'Universal', 'FluentWinUI3', 'Windows') {
+        Remove-IfExists (Join-Path $controls $style)
+        Remove-IfExists (Join-Path $TargetDir "Qt6QuickControls2$style.dll")
+        Remove-IfExists (Join-Path $TargetDir "Qt6QuickControls2${style}StyleImpl.dll")
+    }
 }
 
 function Add-QtGraphs2DModule([string]$TargetDir, [version]$QtVersion) {
@@ -771,6 +796,36 @@ function Assert-StageMatchesChecksums([string]$TargetDir) {
     }
 }
 
+function Get-ArtifactChecksumLine([string]$Path) {
+    $digest = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    '{0}  {1}' -f $digest, (Split-Path -Leaf $Path)
+}
+
+function New-OcrComponentArchive([string]$Path) {
+    $source = Get-OcrRuntimeDirectory -RepoRoot $RepoRoot
+    $manifest = Assert-OcrRuntime -RuntimeDirectory $source -RepoRoot $RepoRoot
+    Assert-NoForbiddenPayload $source
+    Assert-NoLocalPathLeak $source
+
+    # Emit only pinned, regular files with the exact path spelling the Collector accepts.
+    # A build cache can lack its own copy of the manifest, so use the same bytes as MSBuild.
+    $zip = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in $manifest.files) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, (Join-Path $source $file.path), ('ocr/' + $file.path))
+        }
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip, (Join-Path $RepoRoot 'docs/licenses/ocr/dependency-manifest.json'), 'ocr/OCR-DEPENDENCIES.json')
+    }
+    finally {
+        $zip.Dispose()
+    }
+    if ((Get-Item -LiteralPath $Path).Length -gt 160MB) {
+        throw 'OCR 组件包超过下载上限 160 MiB。'
+    }
+}
+
 function Assert-RequiredContent([string]$TargetDir) {
     # What a GPL-3.0 distribution and a reproducible validation build must carry; a missing
     # entry is a licensing or traceability failure.
@@ -788,7 +843,6 @@ function Assert-RequiredContent([string]$TargetDir) {
         'docs\privacy-boundary.md'
         'docs\release-checklist.md'
         'docs\third-party-licenses.md'
-        'ocr\OCR-DEPENDENCIES.json'
     )
 
     $missing = @()
@@ -802,8 +856,10 @@ function Assert-RequiredContent([string]$TargetDir) {
         throw ("打包输出缺少必需文件:`n{0}" -f ($missing -join [Environment]::NewLine))
     }
 
+    if (Test-Path -LiteralPath (Join-Path $TargetDir 'ocr')) {
+        throw '主程序发布目录内不应包含单独分发的 OCR 运行时。'
+    }
     Write-Host ("  必需文件齐全（{0} 项）。" -f $required.Count) -ForegroundColor Green
-    Assert-OcrRuntime -RuntimeDirectory (Join-Path $TargetDir 'ocr') -RepoRoot $RepoRoot | Out-Null
 }
 
 function Get-EmbeddedManifest([string]$Path) {
@@ -1085,7 +1141,8 @@ Invoke-WithPackageOutputLock -Directory $OutputRoot -Build {
     # step will not run (-NoInstaller, or no ISCC here): left in place, an earlier run's setup.exe
     # would sit beside the new zip and pass for its installer.
     $releaseAssets = $StageDir + '-updates'
-    Assert-ReplaceAllowed @($StageDir, $CollectorStage, $ZipPath, $ZipHashPath, $InstallerPath, $InstallerHashPath, $releaseAssets)
+    Assert-ReplaceAllowed @($StageDir, $CollectorStage, $ZipPath, $ZipHashPath, $OcrZipPath, $OcrZipHashPath,
+        $InstallerPath, $InstallerHashPath, $releaseAssets)
     if (Test-Path -LiteralPath $releaseAssets) {
         $old = Get-Item -LiteralPath $releaseAssets -Force
         if (-not $old.PSIsContainer -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
@@ -1099,11 +1156,10 @@ Invoke-WithPackageOutputLock -Directory $OutputRoot -Build {
     }
     Remove-IfExists $StageDir
     Remove-IfExists $CollectorStage
-    if (Test-Path -LiteralPath $ZipPath) {
-        Remove-Item -LiteralPath $ZipPath -Force
-    }
-    if (Test-Path -LiteralPath $ZipHashPath) {
-        Remove-Item -LiteralPath $ZipHashPath -Force
+    foreach ($artifact in @($ZipPath, $ZipHashPath, $OcrZipPath, $OcrZipHashPath)) {
+        if (-not (Test-Path -LiteralPath $artifact)) { continue }
+        if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) { throw "拒绝用文件覆盖目录 $artifact。" }
+        Remove-IfExists $artifact
     }
     Remove-IfExists $InstallerPath
     Remove-IfExists $InstallerHashPath
@@ -1144,8 +1200,7 @@ Invoke-WithPackageOutputLock -Directory $OutputRoot -Build {
         Copy-Item -LiteralPath (Join-Path $RepoRoot $document) -Destination $StageDir
     }
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'THIRD_PARTY_NOTICES.md') -Destination $StageDir
-Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowManifestFallback:$AllowReusedVersion
-    Install-OcrRuntime -DestinationDirectory $StageDir -RepoRoot $RepoRoot
+    Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowManifestFallback:$AllowReusedVersion
     $qtGraphsContext = Get-QtGraphsContextFromBuild -BuildDirectory $BuildDir -RepoRoot $RepoRoot
     $qtPrivateRuntime = Read-QtPrivateRuntime -BuildDirectory $BuildDir
 
@@ -1290,6 +1345,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
     Add-MinGwRuntime $StageDir
     Add-OffscreenPlatformPlugin $StageDir
     Add-QtGraphs2DModule $StageDir $qtPrivateRuntime.qt_version
+    if ($Configuration -eq 'Release') { Remove-UnusedQuickStyles $StageDir }
 
     function Test-UnpackedPackage {
         Write-Head '解包验证 / Unpack and run'
@@ -1324,7 +1380,14 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
             Assert-File $collector '解包目录缺少 Collector'
             Assert-File $desktop '解包目录缺少 Desktop'
             Assert-DesktopExecutable $desktop
-            Test-OcrRuntime -RuntimeDirectory (Join-Path $unpacked 'ocr') -RepoRoot $RepoRoot | Out-Null
+
+            # Keep the base app's search paths free of OCR even during its smoke tests.
+            $component = Join-Path $verifyRoot 'component'
+            Expand-Archive -LiteralPath $OcrZipPath -DestinationPath $component
+            Assert-File (Join-Path $component 'ocr/OCR-DEPENDENCIES.json') '组件包缺少 OCR 依赖清单'
+            Assert-NoForbiddenPayload $component
+            Assert-NoLocalPathLeak $component
+            Test-OcrRuntime -RuntimeDirectory (Join-Path $component 'ocr') -RepoRoot $RepoRoot | Out-Null
 
             function Invoke-Unpacked([string]$Exe, [string[]]$PackageArgs, [int[]]$AllowedExitCodes, [string]$Label,
                                      [switch]$Offscreen) {
@@ -1355,6 +1418,9 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
                 Write-Host ("  [ok] {0} (exit {1})" -f $Label, $processExit) -ForegroundColor Green
                 return $stdout
             }
+
+            Invoke-Unpacked $collector @('--ocr-component', 'verify-legacy', (Join-Path $component 'ocr')) `
+                @(0) 'collector-ocr-inventory' | Out-Null
 
             # Not $version: PowerShell variables are case-insensitive and $Version (from
             # Directory.Build.props) is still needed by the installer step below.
@@ -1482,6 +1548,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
             prerelease = $IsPrerelease
             configuration = $Configuration
             runtime = 'win-x64'
+            ocr_component = Split-Path -Leaf $OcrZipPath
             framework_dependent = $false
             # Both null when git could not answer; public_distribution_blockers then says why.
             source_commit = $sourceState.Commit
@@ -1534,9 +1601,11 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
 
         Write-Head '压缩 / Zip artifact'
         Compress-Archive -LiteralPath $StageDir -DestinationPath $ZipPath -CompressionLevel Optimal
-        $zipHash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        ("{0}  {1}" -f $zipHash, (Split-Path -Leaf $ZipPath)) |
-            Set-Content -LiteralPath $ZipHashPath -Encoding ascii
+        Get-ArtifactChecksumLine $ZipPath | Set-Content -LiteralPath $ZipHashPath -Encoding ascii
+
+        Write-Head '打包独立 OCR 组件 / Zip OCR component'
+        New-OcrComponentArchive $OcrZipPath
+        Get-ArtifactChecksumLine $OcrZipPath | Set-Content -LiteralPath $OcrZipHashPath -Encoding ascii
 
         if ($Verify) { Test-UnpackedPackage }
     }
@@ -1546,7 +1615,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
         $packageFailure = $_
         $removed = @()
         $notRemoved = @()
-        foreach ($claimant in @($ZipPath, $ZipHashPath, $BuildMetadataPath, $HashPath)) {
+        foreach ($claimant in @($ZipPath, $ZipHashPath, $OcrZipPath, $OcrZipHashPath, $BuildMetadataPath, $HashPath)) {
             if (-not (Test-Path -LiteralPath $claimant)) { continue }
             Remove-Item -LiteralPath $claimant -Force -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $claimant) { $notRemoved += $claimant } else { $removed += $claimant }
@@ -1580,9 +1649,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
                 exit $LASTEXITCODE
             }
             Assert-File $InstallerPath '安装器未生成'
-            $setupHash = (Get-FileHash -LiteralPath $InstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            ("{0}  {1}" -f $setupHash, (Split-Path -Leaf $InstallerPath)) |
-                Set-Content -LiteralPath $InstallerHashPath -Encoding ascii
+            Get-ArtifactChecksumLine $InstallerPath | Set-Content -LiteralPath $InstallerHashPath -Encoding ascii
             Write-Host ("  安装器: {0} ({1:N0} 字节)" -f $InstallerPath, (Get-Item -LiteralPath $InstallerPath).Length) -ForegroundColor Green
         }
     }
@@ -1606,6 +1673,8 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
     Write-Host ("发布目录: {0}" -f $StageDir) -ForegroundColor Green
     Write-Host ("ZIP: {0}" -f $ZipPath) -ForegroundColor Green
     Write-Host ("ZIP SHA256: {0}" -f $ZipHashPath) -ForegroundColor Green
+    Write-Host ("独立 OCR 组件: {0}" -f $OcrZipPath) -ForegroundColor Green
+    Write-Host ("OCR ZIP SHA256: {0}" -f $OcrZipHashPath) -ForegroundColor Green
     if ($Iscc -and -not $NoInstaller) { Write-Host ("安装器: {0}" -f $InstallerPath) -ForegroundColor Green }
     Write-Host ("VERSION                   = {0}{1}" -f
         $Version, $(if ($IsPrerelease) { '  (先行版 / prerelease)' } else { '' })) -ForegroundColor Green

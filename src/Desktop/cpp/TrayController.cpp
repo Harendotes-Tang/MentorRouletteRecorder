@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPointer>
+#include <QQuickWindow>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QWindow>
@@ -98,6 +99,12 @@ TrayController::TrayController(AppController *controller, AppSettings *settings,
             if (m_privacyDeadline.isActive())
                 finishPrivacyWait();
         });
+    }
+    // Only the main window can spend hours hidden in the tray. Let Qt rebuild
+    // its render resources on show, keeping the QML objects and other windows alive.
+    if (auto *quickWindow = qobject_cast<QQuickWindow *>(window)) {
+        quickWindow->setPersistentSceneGraph(false);
+        quickWindow->setPersistentGraphics(false);
     }
     // Without a tray, closing the last window would otherwise exit immediately.
     if (m_window)

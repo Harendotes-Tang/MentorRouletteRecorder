@@ -137,10 +137,13 @@ pwsh -NoProfile -File scripts/package.ps1 -Force -Verify
 `MentorRecorder.Collector.exe`、`MentorRecorder.Desktop.exe`、`Qt6Multimedia.dll`、
 `multimedia/windowsmediaplugin.dll`、`LICENSE`、
 `THIRD_PARTY_NOTICES.md`、`README.md`、`README.zh-TW.md`、`README.en.md`、`README.ja.md`、`CHANGELOG.md`、
-`SOURCE_CODE.md`、`BUILD-METADATA.json`、`SHA256SUMS.txt`、`docs/`（含 `privacy-boundary.md`、`third-party-licenses.md`、本文件）、
-`ocr/OCR-DEPENDENCIES.json`（`ocr/` 另须按固定清单通过离线 OCR 运行目录的核对）。
+`SOURCE_CODE.md`、`BUILD-METADATA.json`、`SHA256SUMS.txt`、`docs/`（含 `privacy-boundary.md`、`third-party-licenses.md`、本文件）。主程序目录不含 `ocr/`。
 
 ### 发布页必须附带 / release assets
+
+正式版与先行版都附带 `MentorRecorder-<版本>-ocr-win-x64.zip` 及同名 `.sha256`，名称与元数据的 `ocr_component` 一致。
+检查组件根目录为 `ocr/`，包含 `OCR-DEPENDENCIES.json` 和许可证。校验全部文件并进行本机识别。
+在无组件的隔离环境确认基础包能启动，导入截图后再按提示验证下载、镜像及离线 ZIP 导入。
 
 公开正式版从 `MentorRecorder-<版本>-win-x64-updates\` 同时上传 `UPDATE-METADATA.json` 与 `BUILD-METADATA.json`。
 核对前者含实际版本及完整策略。全区发布时两份文件应完全相同，定向发布时后者只含最近全区版的 `version`。
@@ -498,8 +501,8 @@ pwsh -NoProfile -File scripts/record-published-version.ps1 -ReleaseJson artifact
 该段落与正式版段落一样受第 1 节第 29 项保护，不得再改；之后的变更写进 `[Unreleased]`。
 公开发布 `beta.1` 后，下一个测试包把 `VersionSuffix` 改为 `beta.2`，依此类推。正式发布时测试包的段落原样保留，正式版另起一段。
 
-作为预发布分发时，GitHub 发布页附带第 9.4 节列出的前四个资产及包内的 `BUILD-METADATA.json`，共五个资产；
-GitCode 镜像只复制其中的安装程序、zip 与二者的 `.sha256`（第 9.5 节）。
+作为预发布分发时，GitHub 发布页附带安装程序、便携版 ZIP、OCR 组件 ZIP、对应的三个 `.sha256` 和包内的 `BUILD-METADATA.json`，共七个资产。
+GitCode 镜像复制三个下载文件与对应的 `.sha256`（第 9.5 节）。
 
 改动版本号（测试包与正式版都一样）的同一提交中，须同时整理「本次更新」的展示文件
 `src/Desktop/resources/release-notes/presentation.json`：把其中的 `version` 改为新的完整版本号，并让每条注解按
@@ -539,7 +542,7 @@ git tag v1.4.0
 验证过的提交完全相同，不会引入任何从未被验证过的合并树。快进失败即说明 `main` 上有 `dev`
 没有的提交，应当先查清，而不是改用合并提交掩盖。
 
-采用双入口的正式版发布页需附带六个资产（见第 2 节「发布页必须附带」与打包输出）：
+采用双入口并独立分发 OCR 的正式版发布页需附带八个资产（见第 2 节「发布页必须附带」与打包输出）：
 
 1. `MentorRecorder-<版本>-win-x64.zip`
 2. `MentorRecorder-<版本>-win-x64.zip.sha256`
@@ -547,6 +550,8 @@ git tag v1.4.0
 4. `MentorRecorder-<版本>-setup.exe.sha256`（软件内下载核对安装程序用的就是它，缺失时不下载）
 5. `UPDATE-METADATA.json`（供支持定向更新的客户端读取，保留已发布原件供下一版预检）
 6. `BUILD-METADATA.json`（供旧客户端读取的全区入口）
+7. `MentorRecorder-<版本>-ocr-win-x64.zip`
+8. `MentorRecorder-<版本>-ocr-win-x64.zip.sha256`
 
 正式发布不得勾选 pre-release；测试包必须勾选。
 
@@ -560,7 +565,7 @@ GitHub 发布页（正式版与测试包）发布之后，确认 GitCode 镜像�
    「Source release assets incomplete」失败，此时以该标签手动运行该工作流。
 2. GitCode 发布页 `https://gitcode.com/Harendotes-Tang/MentorRouletteRecorder/releases/v<版本>` 的标题与说明
    与 GitHub 一致。正式版附带安装程序、其 `.sha256` 与两份更新清单（1.10.1 及以前只有旧清单），逐个下载核对 SHA-256。
-   测试包附带安装程序与 zip 及二者的 `.sha256`，并标为预发布。
+   测试包附带安装程序、便携版 ZIP 及二者的 `.sha256`，并标为预发布。独立分发 OCR 的版本还应核对组件 ZIP 与同名 `.sha256`。
 3. 此后编辑 GitHub 上的标题或说明时，由编辑触发的运行同样成功，GitCode 上的文字随之更新。
 4. 撤回一个正式版（删除其 GitHub 发布）时，同时在 GitCode 上手动删除同一发布。否则此后每次补齐运行都以
    「deleted on GitHub but still published on GitCode」失败，采集服务的更新后备读取也仍会看到该版本。

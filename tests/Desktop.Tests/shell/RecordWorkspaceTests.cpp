@@ -111,7 +111,9 @@ RecoveryReminderWindow {
         WorkspaceScene scene;
         QVERIFY2(scene.create(), qPrintable(scene.errors));
         scene.app->navigate(sourcePage);
+        QVERIFY(!scene.workspace());
         QVERIFY(clickNewRecord(scene));
+        QVERIFY(scene.workspace());
         QTRY_VERIFY(scene.inlineSession(scene.manual()));
         auto *body = scene.workspace()->findChild<QQuickItem *>(QStringLiteral("manualRecordPageContent"));
         QVERIFY(body && body->isVisible());

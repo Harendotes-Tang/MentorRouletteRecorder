@@ -88,7 +88,7 @@ See the [Traditional Chinese server testing guide](docs/traditional-chinese-serv
 | Operating system | Windows 10 64-bit version 1809 (build 17763) or later, or Windows 11. Windows 11 on ARM can run it under x64 emulation; packet capture there has not been verified |
 | Automatic recording | The Chinese or Global client and [Npcap](https://npcap.com/) with *WinPcap API-compatible Mode* enabled |
 | Speech | Windows N editions need the Media Feature Pack |
-| Runtimes | The installer and the ZIP include the .NET, Qt and offline OCR runtimes |
+| Runtimes | The installer and ZIP include .NET and Qt. Screenshot OCR is available on demand. |
 
 1. Download `MentorRecorder-<version>-setup.exe` from the [latest GitHub release](https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/latest).
    The installer is also available from the [GitCode mirror](https://gitcode.com/Harendotes-Tang/MentorRouletteRecorder/releases).
@@ -145,7 +145,11 @@ with a guide directory and the duty pages already matched. See the [usage and ma
 
 ## Offline screenshot OCR
 
-The package ships CPU text recognition and a small job icon classifier. You do not need to install Python or configure a GPU. The app uses RapidOCR 3.10.0 and ONNX Runtime 1.32.0
+When you select, drop or paste screenshots, a missing OCR component can be downloaded from GitHub (about 103 MiB). If that fails, you can choose GitCode.
+For offline use, get `MentorRecorder-<version>-ocr-win-x64.zip` from the matching release and choose **Import offline ZIP**. Leave the ZIP intact.
+Recognition resumes after verification. Compatible components are reused on upgrade. Later recognition works offline. Spreadsheets and JSON need no OCR.
+
+Screenshots are recognized locally on the CPU. The app includes a small job icon classifier. You do not need to install Python or configure a GPU. The app uses RapidOCR 3.10.0 and ONNX Runtime 1.32.0
 to recognize text and its coordinates on this PC, then builds a preview from the table layout and the job icons. Low-resolution images, unfamiliar layouts, symbols and job candidates need manual review.
 
 ![Offline OCR architecture, from text and icon recognition to preview review](docs/ocr/local-ocr.svg)

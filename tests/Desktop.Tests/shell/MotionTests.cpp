@@ -228,6 +228,10 @@ Window {
     mr::AppSettings settings(settingsDirectory.filePath(QStringLiteral("desktop.ini")), nullptr);
     settings.setMinimizeToTray(true);
     mr::TrayController tray(nullptr, &settings, window);
+    QVERIFY(!window->isPersistentSceneGraph());
+    QVERIFY(!window->isPersistentGraphics());
+    QVERIFY(auxiliary->isPersistentSceneGraph());
+    QVERIFY(auxiliary->isPersistentGraphics());
     QVERIFY(QTest::qWaitForWindowExposed(window));
     int frames = 0;
     QObject frameReceiver;

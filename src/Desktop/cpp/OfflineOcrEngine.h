@@ -19,7 +19,7 @@ class QImage;
 namespace mr {
 class ScreenshotImportParser;
 
-/// Runs only the packaged CPU neural OCR on owned PNG copies. Each image is processed
+/// Runs the verified local CPU neural OCR on owned PNG copies. Each image is processed
 /// serially; cancellation/timeout kills the owned process before deleting its work.
 class OfflineOcrEngine final : public QObject
 {
@@ -74,8 +74,9 @@ Q_SIGNALS:
 private:
     friend class ImportRecordsController;
     struct ImageWork;
+    static QString inputFileError(const QStringList &files);
     bool startInput(const QStringList &files, const QImage &clipboardImage,
-                    std::unique_ptr<QTemporaryDir> clipboardDirectory);
+                    std::unique_ptr<QTemporaryDir> clipboardDirectory, const QString &runtimeRoot);
     void startNext();
     void queueNext(quint64 generation);
     void runStep(void (*task)(ImageWork &), void (OfflineOcrEngine::*ready)());

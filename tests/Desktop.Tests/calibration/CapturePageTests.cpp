@@ -77,7 +77,7 @@ private slots:
         QVERIFY(scene.shows(QStringLiteral("captureHeaderStatus")));
         QTRY_COMPARE(scene.text(QStringLiteral("captureHeaderStatusText")), QString::fromUtf8("自动监听中"));
         QVERIFY(!scene.shows(QStringLiteral("captureHeaderAction")));
-        QVERIFY(!scene.shows(QStringLiteral("captureMaintainerSection")));
+        QVERIFY(!scene.item(QStringLiteral("captureMaintainerSection")));
         QVERIFY(!scene.shows(QStringLiteral("validationEvidenceCard")));
         QVERIFY(!scene.shows(QStringLiteral("candidateValidationCard")));
         QVERIFY(!scene.shows(QStringLiteral("liveCaptureStatusBox")));

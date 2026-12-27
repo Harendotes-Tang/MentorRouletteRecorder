@@ -88,7 +88,7 @@
 | 作業系統 | Windows 10 64 位元 1809（組建 17763）或更新版本，或 Windows 11。Windows 11 ARM 可透過 x64 模擬執行，封包擷取尚未驗證 |
 | 自動記錄 | 國服或國際服用戶端及 [Npcap](https://npcap.com/)，需啟用 *WinPcap API-compatible Mode* |
 | 語音播報 | Windows N 版需要媒體功能套件 |
-| 執行階段程式庫 | 安裝程式和 ZIP 已包含 .NET、Qt 與離線 OCR 執行階段 |
+| 執行階段程式庫 | 安裝程式和 ZIP 已包含 .NET 與 Qt，截圖辨識元件按需取得 |
 
 1. 從 [GitHub 正式版](https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/latest)下載
    `MentorRecorder-<版本>-setup.exe`。也可從 [GitCode 鏡像](https://gitcode.com/Harendotes-Tang/MentorRouletteRecorder/releases)下載安裝程式。
@@ -145,7 +145,11 @@
 
 ## 離線截圖 OCR
 
-隨附 CPU 文字辨識和小型職業圖示分類器。使用者無需安裝 Python 或設定 GPU。程式使用 RapidOCR 3.10.0 與 ONNX Runtime 1.32.0，
+選取、拖入或貼上截圖時，若缺少辨識元件，可點選從 GitHub 下載（約 103 MiB）。失敗後可選 GitCode 鏡像。
+離線電腦可另從同版本發布頁取得 `MentorRecorder-<版本>-ocr-win-x64.zip`，選擇「匯入離線元件包」，不必解壓縮。
+驗證通過後自動繼續本次辨識，之後可離線使用。升級時會沿用驗證通過的相容元件。表格或 JSON 不需要此元件。
+
+截圖由本機 CPU 辨識，主程式仍隨附小型職業圖示分類器。使用者無需安裝 Python 或設定 GPU。程式使用 RapidOCR 3.10.0 與 ONNX Runtime 1.32.0，
 在本機辨識文字及其座標，再結合表格版面和職業圖示產生預覽。低解析度、陌生版面、符號和職業候選需人工核對。
 
 ![離線 OCR 架構，從文字與圖示辨識到預覽核對](docs/ocr/local-ocr.svg)

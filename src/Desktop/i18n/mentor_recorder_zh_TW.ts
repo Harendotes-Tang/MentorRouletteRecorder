@@ -6203,6 +6203,10 @@ SHA256：%3</translation>
         <source>关闭</source>
         <translation>關閉</translation>
     </message>
+    <message>
+        <source>导入截图时，只有点击下载才会从本项目的 GitHub 发布页获取识别组件，失败后可选 GitCode 镜像。也可导入离线组件包。截图只在本机识别，不会上传。</source>
+        <translation>匯入截圖時，只有點選下載才會從本專案的 GitHub 發布頁取得辨識元件，失敗後可選 GitCode 鏡像。也可匯入離線元件包。截圖只在本機辨識，不會上傳。</translation>
+    </message>
 </context>
 <context>
     <name>DungeonsPage</name>
@@ -11551,6 +11555,26 @@ SHA256：%3</translation>
     <message>
         <source>该名称对应多个副本，请按编号选择；暂时无法确认时可保留未知。</source>
         <translation>此名稱對應多個副本，請按編號選擇；暫時無法確認時可保留未知。</translation>
+    </message>
+    <message>
+        <source>安装图片识别组件</source>
+        <translation>安裝圖片辨識元件</translation>
+    </message>
+    <message>
+        <source>识别截图需要下载约 103 MiB 的组件，也可以导入已下载的 ZIP 包。校验通过后会自动继续本次识别。截图只在本机处理，不会上传。</source>
+        <translation>辨識截圖需要下載約 103 MiB 的元件，也可以匯入已下載的 ZIP 檔。驗證通過後會自動繼續本次辨識。截圖只在本機處理，不會上傳。</translation>
+    </message>
+    <message>
+        <source>从 GitHub 下载</source>
+        <translation>從 GitHub 下載</translation>
+    </message>
+    <message>
+        <source>从 GitCode 镜像下载</source>
+        <translation>從 GitCode 鏡像下載</translation>
+    </message>
+    <message>
+        <source>导入离线组件包</source>
+        <translation>匯入離線元件包</translation>
     </message>
 </context>
 <context>
@@ -17259,6 +17283,58 @@ SHA256：%3</translation>
         <source>职业未知 / 待补充</source>
         <translation>職業未知 / 待補充</translation>
     </message>
+    <message>
+        <source>正在下载图片识别组件，已下载 %1 / %2 MiB</source>
+        <translation>正在下載圖片辨識元件，已下載 %1 / %2 MiB</translation>
+    </message>
+    <message>
+        <source>正在下载图片识别组件，已下载 %1 MiB</source>
+        <translation>正在下載圖片辨識元件，已下載 %1 MiB</translation>
+    </message>
+    <message>
+        <source>正在检查本机图片识别组件…</source>
+        <translation>正在檢查本機圖片辨識元件…</translation>
+    </message>
+    <message>
+        <source>正在校验图片识别组件…</source>
+        <translation>正在驗證圖片辨識元件…</translation>
+    </message>
+    <message>
+        <source>正在连接下载源…</source>
+        <translation>正在連線至下載來源…</translation>
+    </message>
+    <message>
+        <source>请以普通用户身份重新打开软件，再使用图片识别。</source>
+        <translation>請以一般使用者身分重新開啟軟體，再使用圖片辨識。</translation>
+    </message>
+    <message>
+        <source>当前环境已停用下载，请导入离线组件包。</source>
+        <translation>目前環境已停用下載，請匯入離線元件包。</translation>
+    </message>
+    <message>
+        <source>无法检查图片识别组件，请重启软件后重试。</source>
+        <translation>無法檢查圖片辨識元件，請重新啟動軟體後再試。</translation>
+    </message>
+    <message>
+        <source>组件校验失败，请选择匹配当前版本的完整 ZIP 包或重新下载。</source>
+        <translation>元件驗證失敗，請選擇與目前版本相符的完整 ZIP 檔或重新下載。</translation>
+    </message>
+    <message>
+        <source>下载失败，请检查网络后重试，或改用其他来源。</source>
+        <translation>下載失敗，請檢查網路後重試，或改用其他來源。</translation>
+    </message>
+    <message>
+        <source>选择离线图片识别组件包</source>
+        <translation>選擇離線圖片辨識元件包</translation>
+    </message>
+    <message>
+        <source>组件包 (*.zip)</source>
+        <translation>元件包 (*.zip)</translation>
+    </message>
+    <message>
+        <source>请选择本机磁盘上的 ZIP 组件包。</source>
+        <translation>請選擇本機磁碟上的 ZIP 元件包。</translation>
+    </message>
 </context>
 <context>
     <name>mr::IpcBackend</name>
@@ -17479,14 +17555,6 @@ SHA256：%3</translation>
         <translation>圖片辨識逾時，已停止。請裁切圖片，只保留記錄區域後重試。</translation>
     </message>
     <message>
-        <source>缺少本机图片识别组件，暂时无法识别截图。请使用包含图片识别组件的完整安装包重新安装，也可先导入表格或 JSON。图片只在本机识别，不会上传。</source>
-        <translation>缺少本機圖片辨識元件，暫時無法辨識截圖。請使用包含圖片辨識元件的完整安裝檔重新安裝，也可先匯入表格或 JSON。圖片只在本機辨識，不會上傳。</translation>
-    </message>
-    <message>
-        <source>本机图片识别文件不完整，暂时无法识别截图。请使用完整安装包修复或重新安装后重试。</source>
-        <translation>本機圖片辨識檔案不完整，暫時無法辨識截圖。請使用完整安裝檔修復或重新安裝後重試。</translation>
-    </message>
-    <message>
         <source>一次请选择 1 至 %1 张图片。</source>
         <translation>一次請選擇 1 至 %1 張圖片。</translation>
     </message>
@@ -17503,16 +17571,8 @@ SHA256：%3</translation>
         <translation>無法讀取圖片或儲存辨識用的副本：%1。請重新儲存圖片，並檢查暫存資料夾是否可寫入。</translation>
     </message>
     <message>
-        <source>本机图片识别组件无法启动。请使用完整安装包修复或重新安装后重试。</source>
-        <translation>本機圖片辨識元件無法啟動。請使用完整安裝檔修復或重新安裝後重試。</translation>
-    </message>
-    <message>
         <source>识别结果超过 8 MiB，已停止。请裁切图片，只保留记录区域后重试。</source>
         <translation>辨識結果超過 8 MiB，已停止。請裁切圖片，只保留記錄區域後重試。</translation>
-    </message>
-    <message>
-        <source>图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。</source>
-        <translation>圖片未能完成辨識：%1。請檢查圖片後重試；仍失敗時，請使用完整安裝檔修復圖片辨識元件。</translation>
     </message>
     <message>
         <source>识别结果过大，已停止。请裁切图片，只保留记录区域后重试。</source>
@@ -17521,6 +17581,22 @@ SHA256：%3</translation>
     <message>
         <source>图片识别结果无法读取。%1</source>
         <translation>無法讀取圖片辨識結果。%1</translation>
+    </message>
+    <message>
+        <source>图片未能完成识别：%1。请检查图片后重试。</source>
+        <translation>圖片未能完成辨識：%1。請檢查圖片後重試。</translation>
+    </message>
+    <message>
+        <source>缺少本机图片识别组件。请重新选择截图以获取组件，也可先导入表格或 JSON。</source>
+        <translation>缺少本機圖片辨識元件。請重新選擇截圖以取得元件，也可先匯入表格或 JSON。</translation>
+    </message>
+    <message>
+        <source>本机图片识别文件不完整。请重新选择截图以修复组件。</source>
+        <translation>本機圖片辨識檔案不完整。請重新選擇截圖以修復元件。</translation>
+    </message>
+    <message>
+        <source>本机图片识别组件无法启动。请重新选择截图以检查组件。</source>
+        <translation>本機圖片辨識元件無法啟動。請重新選擇截圖以檢查元件。</translation>
     </message>
 </context>
 <context>

@@ -603,7 +603,7 @@ internal static class DataRootFile
     /// <param name="path">Full path of the folder.</param>
     internal static SafeFileHandle? Hold(string path)
     {
-        var handle = CreateFileW(path, ListDirectory | ReadAttributes | ReadControl | Synchronize,
+        var handle = CreateFileW(NativeLocalPath(path), ListDirectory | ReadAttributes | ReadControl | Synchronize,
             (uint)(FileShare.Read | FileShare.Write), IntPtr.Zero, OpenExistingDisposition,
             BackupSemantics | OpenReparsePoint, IntPtr.Zero);
         try
@@ -769,12 +769,27 @@ internal static class DataRootFile
         }
     }
 
-    /// <summary>Opens an entry as itself and refuses it unless it is a plain file of one name in the data directory.</summary>
+    /// <summary>
+    /// Opens one existing local file as itself, even outside an elevated data root. The caller holds
+    /// its unlinked parent. A second name, redirect or different final path refuses the read.
+    /// </summary>
+    internal static SafeFileHandle OpenUnlinkedReadHandle(string full) =>
+        OpenVerified(full, GenericRead | ReadAttributes | Synchronize, FileShare.Read,
+            OpenExistingDisposition, 0, root: null);
+
+    // The OCR inventory includes deep frozen-library and license paths. Keep
+    // canonical comparisons on the original drive path, extending only the
+    // native open, just as System.IO does for long local paths.
+    private static string NativeLocalPath(string path) =>
+        path.Length >= 248 && path[1] == ':' && Path.IsPathFullyQualified(path)
+            ? @"\\?\" + path : path;
+
+    /// <summary>Opens an entry as itself and verifies its one name against the given root or exact path.</summary>
     private static SafeFileHandle OpenVerified(
-        string full, uint desiredAccess, FileShare share, uint disposition, uint flags, ElevatedDataRoot root)
+        string full, uint desiredAccess, FileShare share, uint disposition, uint flags, ElevatedDataRoot? root)
     {
-        var handle = CreateFileW(full, desiredAccess, (uint)share, IntPtr.Zero, disposition, flags | OpenReparsePoint,
-            IntPtr.Zero);
+        var handle = CreateFileW(root is null ? NativeLocalPath(full) : full, desiredAccess, (uint)share,
+            IntPtr.Zero, disposition, flags | OpenReparsePoint, IntPtr.Zero);
         if (handle.IsInvalid)
         {
             var error = Marshal.GetLastPInvokeError();
@@ -823,11 +838,12 @@ internal static class DataRootFile
         }
     }
 
-    /// <summary>Not a link, one name only, and inside the data directory.</summary>
-    private static void Verify(SafeFileHandle handle, string full, ElevatedDataRoot root)
+    /// <summary>One name only, inside the pinned root or exactly at the caller's held local path.</summary>
+    private static void Verify(SafeFileHandle handle, string full, ElevatedDataRoot? root)
     {
         if (File.GetAttributes(handle).HasFlag(FileAttributes.ReparsePoint) || LinkCount(handle, full) > 1 ||
-            FinalPath(handle) is not { } final || !root.Contains(final))
+            FinalPath(handle) is not { } final ||
+            !(root?.Contains(final) ?? string.Equals(full, final, StringComparison.OrdinalIgnoreCase)))
         {
             throw new UnsafeDataPathException(full);
         }

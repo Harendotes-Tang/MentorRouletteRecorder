@@ -10,7 +10,7 @@ API contracts: https://docs.gitcode.com/docs/apis/ (Release and Tag sections).
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from datetime import datetime
 import hashlib
 import json
@@ -36,6 +36,7 @@ PRERELEASE_TAG = re.compile(
     r"([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 MAX_INSTALLER = 2 * 1024**3
+MAX_OCR_COMPONENT = 160 * 1024**2
 MAX_JSON = 2 * 1024**2
 LEGACY_METADATA = "BUILD-METADATA.json"
 POLICY_METADATA = "UPDATE-METADATA.json"
@@ -313,16 +314,38 @@ def stable_version(value: str) -> tuple[int, int, int]:
     return int(major), int(minor), int(patch)
 
 
-def artifact_names(tag: str) -> tuple[str, ...]:
+def ocr_component_name(tag: str) -> str:
+    return f"MentorRecorder-{tag[1:]}-ocr-win-x64.zip"
+
+
+def artifact_names(tag: str, available: Container[str] = ()) -> tuple[str, ...]:
     prerelease = is_prerelease(tag)
     exe = f"MentorRecorder-{tag[1:]}-setup.exe"
+    names = (exe, exe + ".sha256")
     if prerelease:
         portable = f"MentorRecorder-{tag[1:]}-win-x64.zip"
-        return exe, exe + ".sha256", portable, portable + ".sha256"
+        names += (portable, portable + ".sha256")
+    # Historical releases bundled OCR. When either detached file appears, require
+    # the exact pair and verify both before making a formal release visible.
+    component = ocr_component_name(tag)
+    pair = (component, component + ".sha256")
+    if any(name in available for name in pair):
+        require(all(name in available for name in pair), "Source OCR component attachments incomplete")
+        names += pair
+    if prerelease:
+        return names
     # A client that only knows the old name must not see a regional release as universal.
     if stable_version(tag[1:]) <= LAST_LEGACY:
-        return exe, exe + ".sha256", LEGACY_METADATA
-    return exe, exe + ".sha256", POLICY_METADATA, LEGACY_METADATA
+        return names + (LEGACY_METADATA,)
+    return names + (POLICY_METADATA, LEGACY_METADATA)
+
+
+def publication_names(names: tuple[str, ...], installer_only: bool) -> tuple[str, ...]:
+    # An installer backfill still needs its OCR component but must not advertise
+    # a superseded update policy.
+    if installer_only:
+        return tuple(name for name in names if name not in (POLICY_METADATA, LEGACY_METADATA))
+    return names
 
 
 def asset_map(release: dict) -> dict:
@@ -434,16 +457,24 @@ def validate_channels(doc: dict, paths: dict[str, Path]) -> None:
 def validate_source(tag: str, commit: str, paths: dict[str, Path], hashes: dict,
                     rewritten: dict[str, str] | None = None) -> dict | None:
     """Return this release's validated policy, absent on legacy releases and prereleases."""
-    names = artifact_names(tag)
-    binaries = names if is_prerelease(tag) else names[:2]
-    for binary, checksum in zip(binaries[::2], binaries[1::2]):
+    names = artifact_names(tag, paths)
+    for checksum in names:
+        if not checksum.endswith(".sha256"):
+            continue
+        binary = checksum.removesuffix(".sha256")
         line = paths[checksum].read_text(encoding="utf-8-sig").strip()
         match = re.fullmatch(r"([0-9a-fA-F]{64})[ \t]+\*?" + re.escape(binary), line)
         require(match is not None and match[1].lower() == hashes[binary][1], "Source binary checksum mismatch")
-    if is_prerelease(tag):
+    prerelease = is_prerelease(tag)
+    if prerelease and LEGACY_METADATA not in paths:
         return None
-    metadata = names[2]
+    metadata = POLICY_METADATA if POLICY_METADATA in names else LEGACY_METADATA
     doc = read_metadata(paths[metadata])
+    if "ocr_component" in doc:
+        require(doc["ocr_component"] == ocr_component_name(tag) and doc["ocr_component"] in names,
+                "Source OCR component does not match release metadata")
+    if prerelease:
+        return None
     source = doc.get("source_commit")
     # A package built before the history rewrite names the old commit of the tag's tree. Only a
     # commit the committed rewrite map names is translated; any other difference still fails.
@@ -522,8 +553,8 @@ class RemoteMirror:
         current = self.release()
         validate_mirror_identity(current, source)
         assets = asset_map(current)
-        names = artifact_names(self.tag)
-        require(all(name in assets for name in (names[:2] if installer_only else names)),
+        names = artifact_names(self.tag, asset_map(source))
+        require(all(name in assets for name in publication_names(names, installer_only)),
                 "Mirror release is missing required attachments")
 
     def upload(self, name, path):
@@ -555,7 +586,7 @@ def validate_mirror_identity(existing, source):
 def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict,
             *, check_targets: Callable[[], None] | None = None, installer_only: bool = False) -> None:
     """Validate every preexisting asset before mutating; commit metadata last."""
-    names = artifact_names(source["tag_name"])
+    names = artifact_names(source["tag_name"], paths)
     existing = mirror.release()
     assets = {}
     if existing is not None:
@@ -564,9 +595,10 @@ def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict,
         if not source["prerelease"]:
             # Either metadata file can make a release visible. A retry may fill in only the
             # final compatibility file after the policy-aware file has been verified.
-            for i in range(2, len(names)):
-                require(names[i] not in assets or all(n in assets for n in names[:i]),
-                        "Existing completion metadata has missing attachments; refusing repair in place")
+            for i, name in enumerate(names):
+                if name in (POLICY_METADATA, LEGACY_METADATA) and name in assets:
+                    require(all(n in assets for n in names[:i]),
+                            "Existing completion metadata has missing attachments; refusing repair in place")
         for name in names:
             if name in assets:
                 mirror.verify(name, hashes[name])
@@ -579,7 +611,7 @@ def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict,
             mirror.update(source, commit)
     else:
         mirror.create(source, commit)
-    for name in (names[:2] if installer_only else names):
+    for name in publication_names(names, installer_only):
         if name not in assets:
             try:
                 mirror.upload(name, paths[name])
@@ -618,9 +650,14 @@ def synchronize(http: Http, tag: str | None, directory: Path,
         artifact_names(tag)
     source = http.api(GH + ("/releases/tags/" + tag if tag else "/releases/latest"), auth=True)
     tag = published_tag(source, tag)
-    names = artifact_names(tag)
     require(isinstance(source.get("name"), str) and isinstance(source.get("body"), str), "Missing release notes")
     assets = asset_map(source)
+    names = artifact_names(tag, assets)
+    # A prerelease may declare detached OCR before either file is uploaded.
+    # Check that declaration with its GitHub digest, but keep it out of the
+    # publication list returned by artifact_names() for prereleases.
+    if source["prerelease"] and LEGACY_METADATA in assets:
+        names = (LEGACY_METADATA, *names)
     require(all(n in assets for n in names), "Source release assets incomplete; retry after publishing finishes")
     # GitHub's digest is the only check that does not come from the same download as the assets
     # (the .sha256 files and release metadata do), so a release without one is not mirrored,
@@ -631,9 +668,15 @@ def synchronize(http: Http, tag: str | None, directory: Path,
     commit = tag_commit(http, tag)
     verify_mirror_tag(http, tag, commit)
     paths, hashes = {}, {}
-    limits = ((MAX_INSTALLER, 1024) * 2 if source["prerelease"]
-              else (MAX_INSTALLER, 1024) + (16 * 1024,) * (len(names) - 2))
-    for name, limit in zip(names, limits, strict=True):
+    for name in names:
+        if name.endswith(".sha256"):
+            limit = 1024
+        elif name in (POLICY_METADATA, LEGACY_METADATA):
+            limit = 16 * 1024
+        elif name == ocr_component_name(tag):
+            limit = MAX_OCR_COMPONENT
+        else:
+            limit = MAX_INSTALLER
         asset = assets[name]
         require(type(asset.get("size")) is int and 0 < asset["size"] <= limit,
                 "Invalid source asset size")

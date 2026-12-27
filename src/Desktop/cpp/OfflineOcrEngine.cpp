@@ -39,7 +39,7 @@ bool validFileSize(qint64 bytes)
 
 QString recognitionFailure(const QString &source)
 {
-    return OfflineOcrEngine::tr("图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。")
+    return OfflineOcrEngine::tr("图片未能完成识别：%1。请检查图片后重试。")
         .arg(QFileInfo(source).fileName());
 }
 
@@ -131,7 +131,7 @@ QString OfflineOcrEngine::modelsPath(const QString &applicationDirectory)
 QString OfflineOcrEngine::dependencyError(const QString &applicationDirectory)
 {
     if (!QFileInfo(enginePath(applicationDirectory)).isFile())
-        return tr("缺少本机图片识别组件，暂时无法识别截图。请使用包含图片识别组件的完整安装包重新安装，也可先导入表格或 JSON。图片只在本机识别，不会上传。");
+        return tr("缺少本机图片识别组件。请重新选择截图以获取组件，也可先导入表格或 JSON。");
     // Runtime deployment validates the complete pinned payload. The worker also
     // checks each fixed model hash before loading any inference session.
     for (const QString &name : {QStringLiteral("PP-OCRv6_det_small.onnx"),
@@ -139,7 +139,7 @@ QString OfflineOcrEngine::dependencyError(const QString &applicationDirectory)
                                QStringLiteral("ch_ppocr_mobile_v2.0_cls_mobile.onnx")}) {
         const QFileInfo file(QDir(modelsPath(applicationDirectory)).filePath(name));
         if (!file.isFile() || file.size() <= 0)
-            return tr("本机图片识别文件不完整，暂时无法识别截图。请使用完整安装包修复或重新安装后重试。");
+            return tr("本机图片识别文件不完整。请重新选择截图以修复组件。");
     }
     return {};
 }
@@ -187,11 +187,23 @@ QString OfflineOcrEngine::currentFile() const
 
 bool OfflineOcrEngine::start(const QStringList &files)
 {
-    return startInput(files, {}, {});
+    return startInput(files, {}, {}, m_applicationDirectory);
+}
+
+QString OfflineOcrEngine::inputFileError(const QStringList &files)
+{
+    // Validate only headers here. Neither probing nor recognition should start for oversized files.
+    for (const QString &path : files) {
+        const QFileInfo info(path);
+        if (!info.isAbsolute() || !info.isFile() || !validFileSize(info.size())
+            || !validImageSize(QImageReader(path).size()))
+            return tr("图片无法读取或超过限制（20 MiB、5000 万像素）：%1").arg(info.fileName());
+    }
+    return {};
 }
 
 bool OfflineOcrEngine::startInput(const QStringList &files, const QImage &clipboardImage,
-                                  std::unique_ptr<QTemporaryDir> clipboardDirectory)
+                                  std::unique_ptr<QTemporaryDir> clipboardDirectory, const QString &runtimeRoot)
 {
     if (m_busy)
         return false;
@@ -203,7 +215,7 @@ bool OfflineOcrEngine::startInput(const QStringList &files, const QImage &clipbo
         Q_EMIT failed(tr("一次请选择 1 至 %1 张图片。").arg(MaxImages));
         return false;
     }
-    const QString missing = dependencyError(m_applicationDirectory);
+    const QString missing = dependencyError(runtimeRoot);
     if (!missing.isEmpty()) {
         Q_EMIT failed(missing);
         return false;
@@ -214,17 +226,11 @@ bool OfflineOcrEngine::startInput(const QStringList &files, const QImage &clipbo
         m_work = std::make_shared<ImageWork>();
         m_work->directory = std::move(clipboardDirectory);
         m_work->image = clipboardImage;
-    } else {
-        // Validate all file headers first; oversized images are never eagerly decoded.
-        for (const QString &path : files) {
-            const QFileInfo info(path);
-            if (!info.isAbsolute() || !info.isFile() || !validFileSize(info.size())
-                || !validImageSize(QImageReader(path).size())) {
-                Q_EMIT failed(tr("图片无法读取或超过限制（20 MiB、5000 万像素）：%1").arg(info.fileName()));
-                return false;
-            }
-        }
+    } else if (const QString error = inputFileError(files); !error.isEmpty()) {
+        Q_EMIT failed(error);
+        return false;
     }
+    m_applicationDirectory = runtimeRoot;
     if (isSignalConnected(QMetaMethod::fromSignal(&OfflineOcrEngine::imageParsed)))
         m_parser = std::make_shared<ScreenshotImportParser>();
     m_busy = true;
@@ -409,7 +415,7 @@ void OfflineOcrEngine::launchProcess()
     connect(process, &QProcess::readyReadStandardOutput, this, [process] { process->readAllStandardOutput(); });
     connect(process, &QProcess::errorOccurred, this, [this, process, generation](QProcess::ProcessError error) {
         if (generation == m_generation && process == m_process && error == QProcess::FailedToStart)
-            stopWithError(tr("本机图片识别组件无法启动。请使用完整安装包修复或重新安装后重试。"));
+            stopWithError(tr("本机图片识别组件无法启动。请重新选择截图以检查组件。"));
     });
     connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, process, generation](int exitCode, QProcess::ExitStatus status) {

@@ -21,6 +21,7 @@ class QImage;
 
 namespace mr {
 class IBackend;
+class OcrComponentJob;
 class OfflineOcrEngine;
 class ImportPreviewClient;
 struct RunImportSource;
@@ -36,7 +37,9 @@ class ImportRecordsController final : public QObject
     Q_PROPERTY(bool committing READ committing NOTIFY changed)
     Q_PROPERTY(bool pendingCommitConfirmation READ pendingCommitConfirmation NOTIFY changed)
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
-    Q_PROPERTY(QString statusText READ statusText NOTIFY changed)
+    Q_PROPERTY(QString ocrComponentState READ ocrComponentState NOTIFY changed)
+    Q_PROPERTY(bool ocrMirrorAvailable READ ocrMirrorAvailable NOTIFY changed)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY changed)
     Q_PROPERTY(QString templateStatusText READ templateStatusText NOTIFY changed)
     Q_PROPERTY(QString templateErrorText READ templateErrorText NOTIFY changed)
@@ -93,6 +96,8 @@ public:
     bool committing() const { return m_phase == QLatin1String("commit"); }
     bool pendingCommitConfirmation() const { return !m_pendingCommitPayload.isEmpty(); }
     QString phase() const { return m_phase; }
+    QString ocrComponentState() const;
+    bool ocrMirrorAvailable() const;
     QString statusText() const;
     QString errorText() const { return m_error.text(); }
     QString templateStatusText() const { return m_templateStatus.text(); }
@@ -151,6 +156,9 @@ public:
 
     Q_INVOKABLE void reset();
     Q_INVOKABLE void chooseFiles();
+    Q_INVOKABLE void downloadOcrComponent(bool mirror);
+    Q_INVOKABLE void chooseOcrComponent();
+    void importOcrComponent(const QString &zipPath);
     /// 另存内嵌 XLSX/JSON 空白模板；取消、成功和失败均不修改当前导入候选。
     Q_INVOKABLE void saveTemplate(const QString &format);
     /// 与交互另存共享的原子写入入口；调用者负责既有文件替换确认，供本地验证使用。
@@ -173,6 +181,8 @@ public:
 
     /// Test seam for a packaged OCR layout in an isolated directory.
     void setOcrApplicationDirectoryForTesting(const QString &directory);
+    /// Simulate the component helper's responses in controller tests, without network I/O.
+    void setOcrComponentStartForTesting(std::function<void(const QString &, const QString &)> start);
     /// Test seam for the network-drive test of the local-disk rule: \a isNetwork answers for
     /// an absolute path with '/' separators. No test machine can be relied on to have a network drive.
     void setNetworkPathCheckForTesting(std::function<bool(const QString &)> isNetwork);
@@ -181,13 +191,20 @@ public:
 
 Q_SIGNALS:
     void changed();
+    /// Progress ticks update the label without re-evaluating every row and editor.
+    void statusTextChanged();
     /// The interface language changed: jobChoices and dutyChoices have new names.
     void choicesChanged();
     void imported(const QVariantMap &result);
 
 private:
+    struct PendingScreenshots;
+    void startOcrComponent(const QString &action, const QString &file = {});
+    void componentFailed(const QString &code);
+    void componentReady(const QString &root);
+    bool isLocalSource(const QString &path) const;
     void importSources(const QVariantList &pathsOrUrls, const QImage &clipboardImage,
-                       std::unique_ptr<QTemporaryDir> clipboardDirectory);
+                       std::unique_ptr<QTemporaryDir> clipboardDirectory, const QString &verifiedRoot = {});
     void beginInput(const QString &kind, const QString &name);
     /// The next screenshots are added to the batch on screen. A batch nothing was shown of -
     /// its first preview failed - is none (audit 2026-11-03 I3-1).
@@ -231,6 +248,10 @@ private:
 
     QPointer<IBackend> m_backend;
     OfflineOcrEngine *m_ocr;
+    OcrComponentJob *m_componentJob;
+    std::unique_ptr<PendingScreenshots> m_pendingScreenshots;
+    QString m_testOcrRoot;
+    std::function<void(const QString &, const QString &)> m_componentStartForTesting;
     /// The screenshot the engine read last (imageRecognized); imageParsed() is about it.
     QString m_recognizedSource;
     ImportPreviewClient *m_previewClient;

@@ -14,6 +14,8 @@ namespace MentorRecorder.Collector.Update;
 /// <see cref="UpdateDownloadService"/>) does this client also send the two requests of a download -
 /// the checksum published beside a version's installer (<see cref="FetchChecksumAsync"/>) and the
 /// installer itself (<see cref="OpenInstallerAsync"/>) - and even then it never runs what it fetched.
+/// The separate screenshot component uses <see cref="OpenOcrComponentAsync"/> only on an explicit
+/// request for one source. Its release version comes from this build, including any prerelease label.
 ///
 /// This file is deliberately the only place in this feature that names <c>HttpClient</c> (static rule
 /// NET-006) and the source host names (NET-007). Everything else - the services, the wire and every
@@ -23,7 +25,7 @@ namespace MentorRecorder.Collector.Update;
 /// Enforced here whatever the transport is, for every request:
 /// <list type="bullet">
 /// <item><see cref="DisableVariable"/> is read before anything is sent.</item>
-/// <item>Only fixed addresses built from constants and a version of three plain numbers are asked, never
+/// <item>Only fixed addresses built from constants and validated release versions are asked, never
 /// with a fragment: on the release host <see cref="MetadataUri"/>, <see cref="LegacyMetadataUri"/>, <see cref="ChecksumUrl"/> and
 /// <see cref="InstallerUrl"/>, with no query; on the GitCode mirror the release listing
 /// <see cref="GitCodeReleasesUri"/>, whose one fixed paging query (<c>page=1&amp;per_page=20</c>) is the only
@@ -92,6 +94,8 @@ public sealed class UpdateCheckClient
     private const string MirrorHost = "gitcode.com";
     private const string MirrorApiHost = "api." + MirrorHost;
     private const string MirrorAssetHost = "file-cdn." + MirrorHost;
+    private const string AssetPrefix = "MentorRecorder-";
+    private const string OcrSuffix = "-ocr-win-x64.zip";
 
     private const string ContentHost = "githubusercontent.com";
 
@@ -180,7 +184,7 @@ public sealed class UpdateCheckClient
     public static string? GitCodeInstallerUrl(string? version) => UpdateMetadata.IsVersion(version)
         ? "https://" + MirrorHost + "/" + Owner + "/" + Repository + "/releases/download/v" + version + "/MentorRecorder-" + version + "-setup.exe" : null;
 
-    /// <summary>Builds only fixed metadata, installer and checksum attachment names for one formal version.</summary>
+    /// <summary>Builds only published attachment names. Only OCR may use a prerelease tag.</summary>
     public static Uri GitCodeAssetUri(string version, string fileName)
     {
         if (!IsKnownAttachment(version, fileName))
@@ -281,6 +285,19 @@ public sealed class UpdateCheckClient
         GuardAsync(token => OpenAsync(GitCodeAssetUri(version, "MentorRecorder-" + version + "-setup.exe"), maxBytes,
             MirrorAsset(version, "MentorRecorder-" + version + "-setup.exe"), token),
             null, UpdateInstallerResponse.Refused, cancellationToken);
+
+    internal Task<UpdateInstallerResponse> OpenOcrComponentAsync(
+        string version, bool mirror, long maxBytes, CancellationToken cancellationToken)
+    {
+        if (!IsOcrVersion(version)) throw new ArgumentException("Invalid OCR release version", nameof(version));
+        var name = AssetPrefix + version + OcrSuffix;
+        var uri = mirror
+            ? GitCodeAssetUri(version, name)
+            : new Uri("https://" + ReleaseHost + "/" + Owner + "/" + Repository + "/releases/download/v" + version + "/" + name);
+        var allowed = mirror ? MirrorAsset(version, name) : ReleaseAsset(version, name);
+        return GuardAsync(token => OpenAsync(uri, maxBytes, allowed, token),
+            null, UpdateInstallerResponse.Refused, cancellationToken);
+    }
 
     private async Task<UpdateCheckResult> GetWithFallbackAsync(CancellationToken cancellationToken)
     {
@@ -574,15 +591,20 @@ public sealed class UpdateCheckClient
     /// character a server could read as another path; anywhere else it must be on one of
     /// <see cref="AssetHosts"/>. The metadata check keeps the wider rule.
     /// </summary>
-    /// <param name="version">A published version: three plain numbers.</param>
-    private static Func<Uri, bool> ReleaseAsset(string version)
+    /// <param name="version">The requested release tag without its leading v.</param>
+    /// <param name="exactName">Pin component requests to one file on the release host.</param>
+    private static Func<Uri, bool> ReleaseAsset(string version, string? exactName = null)
     {
         var folder = "/" + Owner + "/" + Repository + "/releases/download/v" + version + "/";
-        return uri => IsAllowed(uri) &&
-                      (string.Equals(uri.Host, ReleaseHost, StringComparison.OrdinalIgnoreCase)
-                          ? uri.AbsolutePath.StartsWith(folder, StringComparison.Ordinal) &&
-                            !uri.AbsolutePath.Contains('%')
-                          : AssetHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase));
+        return uri =>
+        {
+            if (!IsAllowed(uri)) return false;
+            if (!uri.Host.Equals(ReleaseHost, StringComparison.OrdinalIgnoreCase))
+                return AssetHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase);
+            return exactName is null
+                ? uri.AbsolutePath.StartsWith(folder, StringComparison.Ordinal) && !uri.AbsolutePath.Contains('%')
+                : uri.AbsolutePath == folder + exactName && uri.Query.Length == 0;
+        };
     }
 
     // The shared origin check; each mirror rule below names the host it accepts.
@@ -625,14 +647,28 @@ public sealed class UpdateCheckClient
         }
         if (uri.Host != MirrorAssetHost) return false;
         var file = uri.Segments.LastOrDefault() ?? "";
-        return IsMirrorCdnPath(uri, file) && (file is AssetFileName or LegacyAssetFileName ||
-            (file.StartsWith("MentorRecorder-", StringComparison.Ordinal) &&
-             (file.EndsWith("-setup.exe", StringComparison.Ordinal) || file.EndsWith("-setup.exe.sha256", StringComparison.Ordinal))));
+        if (!IsMirrorCdnPath(uri, file)) return false;
+        if (file is AssetFileName or LegacyAssetFileName) return true;
+        if (!file.StartsWith(AssetPrefix, StringComparison.Ordinal)) return false;
+        if (file.EndsWith(OcrSuffix, StringComparison.Ordinal) && file.Length > AssetPrefix.Length + OcrSuffix.Length)
+            return IsOcrVersion(file[AssetPrefix.Length..^OcrSuffix.Length]);
+        return file.EndsWith("-setup.exe", StringComparison.Ordinal) || file.EndsWith("-setup.exe.sha256", StringComparison.Ordinal);
     }
 
-    private static bool IsKnownAttachment(string version, string name) => UpdateVersion.TryParse(version, out _) &&
-        (name is AssetFileName or LegacyAssetFileName || name == "MentorRecorder-" + version + "-setup.exe" ||
-         name == "MentorRecorder-" + version + "-setup.exe" + ChecksumSuffix);
+    private static bool IsKnownAttachment(string version, string name) =>
+        name == AssetPrefix + version + OcrSuffix
+            ? IsOcrVersion(version)
+            : UpdateVersion.TryParse(version, out _) &&
+              (name is AssetFileName or LegacyAssetFileName || name == "MentorRecorder-" + version + "-setup.exe" ||
+               name == "MentorRecorder-" + version + "-setup.exe" + ChecksumSuffix);
+
+    // TryParseLocal tolerates metadata and arbitrary labels for display. Here each identifier
+    // must be a safe packaging suffix and the version must survive the round trip unchanged.
+    private static bool IsOcrVersion(string version) =>
+        UpdateVersion.TryParseLocal(version, out var parsed) && parsed.ToString() == version &&
+        (parsed.PrereleaseLabel is null || parsed.PrereleaseLabel.Split('.').All(
+            part => part.Length > 0 && char.IsAsciiLetterOrDigit(part[0]) &&
+                    part.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')));
 
     // ------------------------------------------------------------ production transport
 

@@ -21,7 +21,6 @@ namespace MentorRecorder.Collector.Update;
 /// </summary>
 internal sealed class UpdateDownloadTransfer
 {
-    private const int BufferBytes = 81920;
     private const int SlowBytesPerSecond = 256 * 1024;
     private const int ProbeBytes = 256 * 1024;
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
@@ -319,12 +318,13 @@ internal sealed class UpdateDownloadTransfer
         var setupSeconds = Stopwatch.GetElapsedTime(start, sampleStart).TotalSeconds;
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
         var take = (int)Math.Min(ProbeBytes, total);
-        var buffer = new byte[Math.Min(BufferBytes, take)];
+        var reader = new UpdateAssetReader(_client, _limits, cancellation, idle);
+        var buffer = new byte[Math.Min(UpdateAssetReader.BufferBytes, take)];
         var received = 0;
         while (received < take)
         {
-            var read = await ReadAsync(installer.Body!, buffer.AsMemory(0, Math.Min(buffer.Length, take - received)),
-                cancellation, idle).ConfigureAwait(false);
+            var read = await reader.ReadAsync(installer.Body!, buffer.AsMemory(0, Math.Min(buffer.Length, take - received)))
+                .ConfigureAwait(false);
             if (read == 0) return null;
             received += read;
         }
@@ -454,7 +454,7 @@ internal sealed class UpdateDownloadTransfer
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Read failures were turned into outcomes in ReadAsync, so whatever is left here is the disk's.
+            // UpdateAssetReader maps read failures to outcomes, so whatever is left here is the disk's.
             throw new UpdateDownloadFailedException(UpdateDownloadFailure.DiskFailed, inner: ex);
         }
         finally
@@ -474,54 +474,13 @@ internal sealed class UpdateDownloadTransfer
         Stream body, FileStream part, CancellationToken cancellation, CancellationToken overall, CancellationTokenSource idle)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[BufferBytes];
-        while (await ReadAsync(body, buffer, cancellation, idle).ConfigureAwait(false) is var read and > 0)
+        var reader = new UpdateAssetReader(_client, _limits, cancellation, idle);
+        await reader.CopyAsync(body, part, _total, received =>
         {
-            if (ReceivedBytes + read > _limits.MaxBytes)
-            {
-                throw new UpdateDownloadFailedException(UpdateDownloadFailure.TooLarge);
-            }
-
-            hash.AppendData(buffer, 0, read);
-            await part.WriteAsync(buffer.AsMemory(0, read), overall).ConfigureAwait(false);
-            Interlocked.Add(ref _receivedBytes, read);
+            Interlocked.Exchange(ref _receivedBytes, received);
             _publish(UpdateDownloadSnapshot.Downloading(_version, ReceivedBytes, _total));
-        }
-
-        if (_total is { } declared && declared != ReceivedBytes)
-        {
-            // The connection ended before the length it announced: not the file that was published.
-            throw new UpdateDownloadFailedException(UpdateDownloadFailure.TransportFailed, "TRUNCATED");
-        }
-
+        }, overall, hash).ConfigureAwait(false);
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-    }
-
-    /// <summary>
-    /// One read under the idle limit, armed for the read alone: the time spent writing the block to disk is not time
-    /// spent waiting for the network.
-    /// </summary>
-    private async Task<int> ReadAsync(
-        Stream body, Memory<byte> buffer, CancellationToken cancellation, CancellationTokenSource idle)
-    {
-        if (_client.IsDisabledNow) throw new UpdateDownloadFailedException(UpdateDownloadFailure.Disabled);
-        idle.CancelAfter(_limits.IdleTimeout);
-        try
-        {
-            var read = await body.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
-            idle.CancelAfter(Timeout.InfiniteTimeSpan);
-            return read;
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
-        {
-            var described = UpdateCheckClient.Describe(ex, CancellationToken.None);
-            throw new UpdateDownloadFailedException(
-                Map(described.Outcome, checksum: false), described.Detail ?? ex.GetType().Name);
-        }
     }
 
     private static T OnDisk<T>(Func<T> action)

@@ -551,18 +551,23 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task MirrorCdnRedirectMustBelongToThePinnedProject(bool correctProject)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task MirrorCdnRedirectMustBelongToThePinnedProject(bool correctProject, bool ocr)
     {
-        var start = MirrorUri(InstallerFile);
+        var name = ocr ? $"MentorRecorder-{Published}-ocr-win-x64.zip" : InstallerFile;
+        var start = MirrorUri(name);
         var mirrorHost = new Uri(UpdateCheckClient.GitCodeInstallerUrl(Published)!).Host;
         var project = correctProject ? UpdateCheckClient.GitCodeProjectId : "11065765";
-        var target = new Uri("https://file-cdn." + mirrorHost + "/" + project + "/releases/untagger_opaque/" + InstallerFile + "?signature=abc");
+        var target = new Uri("https://file-cdn." + mirrorHost + "/" + project + "/releases/untagger_opaque/" + name + "?signature=abc");
         var transport = new UpdateTransport()
             .OnRedirect(start, target)
             .On(target, Installer);
-        using var result = await Client(transport).OpenInstallerAsync(Published, Installer.Length, UpdateSource.GitCode, default);
+        using var result = ocr
+            ? await Client(transport).OpenOcrComponentAsync(Published, true, Installer.Length, default)
+            : await Client(transport).OpenInstallerAsync(Published, Installer.Length, UpdateSource.GitCode, default);
         Assert.Equal(correctProject ? UpdateCheckOutcome.Ok : UpdateCheckOutcome.HostRefused, result.Result.Outcome);
         Assert.Equal(correctProject ? 2 : 1, transport.Requests.Count);
     }

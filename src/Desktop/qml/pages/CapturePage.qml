@@ -226,9 +226,11 @@ Item {
                 }
             }
 
-            CaptureMaintainerSection {
+            Loader {
                 Layout.fillWidth: true
-                visible: page.maintainerTools
+                active: page.maintainerTools
+                visible: active
+                sourceComponent: CaptureMaintainerSection {}
             }
         }
     }

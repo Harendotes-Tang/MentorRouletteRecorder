@@ -294,7 +294,10 @@ ApplicationWindow {
     }
 
     property int recordWorkspaceReturnPage: 0
+    // Keep the editors and any parked drafts after the first visit.
+    readonly property RecordWorkspacePage recordWorkspace: workspaceLoader.item as RecordWorkspacePage
     function showRecordWorkspace() {
+        workspaceLoader.active = true
         if (Runtime.app.currentPage !== 8)
             recordWorkspaceReturnPage = Runtime.app.currentPage
         window.bringToFront()
@@ -470,7 +473,10 @@ ApplicationWindow {
 
     function openImportDialog() {
         Runtime.app.refreshAchievementRegions()
-        importDialog.openDialog()
+        importLoader.active = true
+        const dialog = importLoader.item as ImportRecordsDialog
+        if (dialog)
+            dialog.openDialog()
     }
 
     Connections {
@@ -1152,15 +1158,16 @@ ApplicationWindow {
                                 // Share one column across translated labels, including キャプチャ.
                                 readonly property real labelWidth: {
                                     let widest = 0
-                                    for (const row of model)
+                                    for (const row of statusRows.rows)
                                         widest = Math.max(widest, statusMetrics.advanceWidth(row.key))
                                     return Math.ceil(widest)
                                 }
 
                                 // Three rows only: FF14 / Npcap / 捕获. Collector, 协议 and
                                 // 当前场次 belong to the capture page and the dashboard's
-                                // 当前导随 card.
-                                model: [
+                                // 当前导随 card. Update the three slots in place on each poll.
+                                model: rows.length
+                                readonly property var rows: [
                                     { icon: "gamepad-2", key: qsTr("FF14"), value: Runtime.app.gameSelection.selectionRequired && Runtime.app.gameSelection.choices.length > 0 ? qsTr("待选择") : Runtime.app.ffxivRunning ? qsTr("运行中") : qsTr("未运行"), color: Runtime.app.gameSelection.selectionRequired && Runtime.app.gameSelection.choices.length > 0 ? Theme.orange : Runtime.app.ffxivRunning ? Theme.green : Theme.neutral400 },
                                     // Without a capture status nothing is known about Npcap (review K2-1).
                                     { icon: "network", key: qsTr("Npcap"), value: !window.npcapKnown ? Runtime.fmt.dash() : Runtime.app.npcapInstalled ? qsTr("就绪") : qsTr("未安装"), color: !window.npcapKnown ? Theme.neutral400 : Runtime.app.npcapInstalled ? Theme.green : Theme.orange },
@@ -1169,7 +1176,8 @@ ApplicationWindow {
 
                                 delegate: RowLayout {
                                     id: statusRow
-                                    required property var modelData
+                                    required property int index
+                                    readonly property var modelData: statusRows.rows[index]
 
                                     Layout.fillWidth: true
                                     // Tighter than the prototype's 8: the icon column
@@ -1372,12 +1380,15 @@ ApplicationWindow {
                         WorkspacePageHost {
                             index: 8
                             contentWidthLimit: 1160
-                            RecordWorkspacePage {
-                                id: recordWorkspace
+                            Loader {
+                                id: workspaceLoader
                                 anchors.fill: parent
-                                manualEditor: editDialog
-                                reflectionEditor: reflectionDialog
-                                onBackRequested: Runtime.app.navigate(window.recordWorkspaceReturnPage)
+                                active: false
+                                sourceComponent: RecordWorkspacePage {
+                                    manualEditor: editDialog
+                                    reflectionEditor: reflectionDialog
+                                    onBackRequested: Runtime.app.navigate(window.recordWorkspaceReturnPage)
+                                }
                             }
                         }
 
@@ -1456,7 +1467,7 @@ ApplicationWindow {
         id: editDialog
         objectName: "editRunDialog"
         anchors.centerIn: Overlay.overlay
-        inlineContent: recordWorkspace.manualContent
+        inlineContent: window.recordWorkspace ? window.recordWorkspace.manualContent : null
         onEditorClosed: {
             window.leaveRecordWorkspace()
             window.releaseHeldPopups()
@@ -1481,7 +1492,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         anchors.centerIn: parent
         managedPresentation: true
-        inlineContent: recordWorkspace.reflectionContent
+        inlineContent: window.recordWorkspace ? window.recordWorkspace.reflectionContent : null
         onEditorClosed: window.leaveRecordWorkspace()
         onReviewRequested: function(run) {
             window.bringToFront()
@@ -1565,10 +1576,13 @@ ApplicationWindow {
         id: reflectionShareDialog
     }
 
-    ImportRecordsDialog {
-        id: importDialog
-        objectName: "importRecordsDialog"
-        anchors.centerIn: Overlay.overlay
+    Loader {
+        id: importLoader
+        active: false
+        sourceComponent: ImportRecordsDialog {
+            parent: window.contentItem
+            anchors.centerIn: Overlay.overlay
+        }
     }
 
     CalibrationDialog {

@@ -94,9 +94,12 @@ void DutyCommunityTests::dashboardOpensTheCommunityLibrary()
     QVERIFY2(scene.create(QStringLiteral("harendotes"), true, true), qPrintable(scene.errors));
     QVERIFY(QTest::qWaitForWindowExposed(scene.mainWindow()));
     QTRY_VERIFY(scene.item(QStringLiteral("dashboardDutyCommunity"), true));
-    QVERIFY(scene.click(QStringLiteral("dashboardDutyCommunity")));
     auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityDialog"));
     QVERIFY(dialog);
+    // Local reminders feed the float even before any of the library panes are needed.
+    QTRY_VERIFY(!rowIds(dialog->property("localRows")).isEmpty());
+    QVERIFY(!dialog->findChild<QObject *>(QStringLiteral("dutyCommunityEntryListPane")));
+    QVERIFY(scene.click(QStringLiteral("dashboardDutyCommunity")));
     QTRY_VERIFY(dialog->property("visible").toBool());
     QCOMPARE(dialog->property("tab").toString(), QStringLiteral("local"));
     QCOMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
@@ -258,7 +261,7 @@ void DutyCommunityTests::favouriteReplyRespectsFocusMovedToSearch()
     QTRY_VERIFY(scene.backend.heldCommunityReply);
     auto *search = scene.item(QStringLiteral("dutyCommunitySearch"), true);
     QVERIFY(search);
-    search->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(scene.mainWindow(), Qt::Key_F, Qt::ControlModifier);
     QTRY_VERIFY(search->hasActiveFocus());
     if (typedBeforeReply) QTest::keyClick(scene.mainWindow(), Qt::Key_B);
     scene.backend.heldCommunityReply->succeed({{QStringLiteral("status"), reply}});

@@ -40,6 +40,8 @@
     <EmbeddedResource Include="..\..\data\mentor-pool\*.json" LogicalName="MentorRecorder.Collector.Data.MentorPool.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\data\duties\*.json" LogicalName="MentorRecorder.Collector.Data.Duties.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\data\roulettes\*.json" LogicalName="MentorRecorder.Collector.Data.Roulettes.%(Filename)%(Extension)" />
+    <!-- Trust the build's byte-pinned inventory, never the copy supplied by a component ZIP. -->
+    <EmbeddedResource Include="..\..\docs\licenses\ocr\dependency-manifest.json" LogicalName="MentorRecorder.Collector.OcrManifest.json" />
     <!--
       The profile schema is the boundary every protocol constant has to cross, so the
       running process validates against the copy it was built with rather than against a

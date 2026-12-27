@@ -13,6 +13,8 @@ MotionDialog {
     readonly property bool working: controller ? controller.busy : false
     readonly property bool commitLocked: !!controller && (controller.committing || controller.pendingCommitConfirmation)
     readonly property bool inputLocked: working || commitLocked
+    readonly property string componentState: controller ? (controller.ocrComponentState || "") : ""
+    readonly property bool componentPrompt: componentState !== "" && componentState !== "probe"
     readonly property bool cancelKeepsBatch: working && hasRows && !commitLocked
     readonly property var candidate: currentVisibleRow >= 0 ? controller.currentCandidate : ({})
     readonly property var evidence: currentVisibleRow >= 0 ? controller.currentEvidence : ({})
@@ -642,6 +644,8 @@ MotionDialog {
         controller.revalidate()
     }
 
+    // Stop the pending continuation before the close animation, including on a programmatic close.
+    onAboutToHide: if (componentState !== "") controller.cancel()
     onClosed: {
         if (!controller || commitLocked)
             return
@@ -706,7 +710,7 @@ MotionDialog {
         }
         Text {
             id: importStatusLabel
-            textFormat: Text.PlainText; Layout.fillWidth: true; objectName: "importStatus"; visible: dialog.working || (dialog.controller && dialog.controller.phase === "complete") || (dialog.hasRows && !dialog.controller.previewValid); text: dialog.controller ? dialog.controller.statusText : ""; color: Theme.textSecondary; font.pixelSize: Theme.fs(12)
+            textFormat: Text.PlainText; Layout.fillWidth: true; objectName: "importStatus"; visible: !dialog.componentPrompt && (dialog.working || (dialog.controller && dialog.controller.phase === "complete") || (dialog.hasRows && !dialog.controller.previewValid)); text: dialog.controller ? dialog.controller.statusText : ""; color: Theme.textSecondary; font.pixelSize: Theme.fs(12)
             // The import result keeps its per-region baseline lines whole; a long file name while
             // recognising stays clamped, its full text a hover away (audit 2026-11-03 L2-5).
             maximumLineCount: dialog.controller && dialog.controller.phase === "complete" ? 8 : 2; elide: Text.ElideRight; wrapMode: Text.WordWrap
@@ -1480,6 +1484,74 @@ MotionDialog {
             dialog.flushEditors(); dialog.controller.pasteClipboard()
         }
     }
+    Loader {
+        active: dialog.visible && dialog.componentPrompt
+        sourceComponent: MotionDialog {
+            id: ocrDialog
+            objectName: "importOcrDialog"
+            readonly property bool choosing: dialog.componentState === "choice" || dialog.componentState === "failed"
+            parent: dialog.contentItem
+            modal: true
+            focus: true
+            closePolicy: Popup.CloseOnEscape
+            width: Math.min(500, dialog.availableWidth - 16)
+            x: Math.round((dialog.availableWidth - width) / 2)
+            y: Math.round((dialog.availableHeight - height) / 2)
+            padding: 18
+            background: DialogFrame {}
+            Component.onCompleted: open()
+            onOpened: cancelOcr.forceActiveFocus(Qt.PopupFocusReason)
+            onRejected: if (dialog.componentPrompt) dialog.controller.cancel()
+            contentItem: ColumnLayout {
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.WordWrap
+                    text: qsTr("安装图片识别组件")
+                    color: Theme.textPrimary; font.pixelSize: Theme.fs(16); font.bold: true
+                }
+                Text {
+                    objectName: "importOcrPurpose"
+                    Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.WordWrap
+                    text: qsTr("识别截图需要下载约 103 MiB 的组件，也可以导入已下载的 ZIP 包。校验通过后会自动继续本次识别。截图只在本机处理，不会上传。")
+                    color: Theme.textSecondary; font.pixelSize: Theme.fs(12)
+                }
+                RowLayout {
+                    Layout.fillWidth: true; visible: dialog.componentState !== "choice"
+                    BusyMark { visible: !ocrDialog.choosing; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
+                    Text {
+                        objectName: "importOcrStatus"
+                        Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.WordWrap
+                        text: dialog.controller ? dialog.controller.statusText : ""
+                        color: ocrDialog.choosing ? Theme.red : Theme.textSecondary
+                        font.pixelSize: Theme.fs(12)
+                    }
+                }
+                AppButton {
+                    objectName: "importOcrDownload"; Layout.fillWidth: true; visible: ocrDialog.choosing
+                    text: qsTr("从 GitHub 下载"); variant: "primary"
+                    onClicked: dialog.controller.downloadOcrComponent(false)
+                }
+                AppButton {
+                    objectName: "importOcrMirror"; Layout.fillWidth: true
+                    visible: ocrDialog.choosing && !!dialog.controller && dialog.controller.ocrMirrorAvailable
+                    text: qsTr("从 GitCode 镜像下载")
+                    onClicked: dialog.controller.downloadOcrComponent(true)
+                }
+                AppButton {
+                    objectName: "importOcrOffline"; Layout.fillWidth: true; visible: ocrDialog.choosing
+                    text: qsTr("导入离线组件包")
+                    onClicked: dialog.controller.chooseOcrComponent()
+                }
+                AppButton {
+                    id: cancelOcr
+                    objectName: "importOcrCancel"; Layout.fillWidth: true; variant: "ghost"
+                    text: qsTr("取消")
+                    onClicked: dialog.controller.cancel()
+                }
+            }
+        }
+    }
+
     MotionDialog {
         id: templatesDialog
         objectName: "importTemplatesDialog"

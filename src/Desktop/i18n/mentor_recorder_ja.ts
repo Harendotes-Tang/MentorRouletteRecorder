@@ -6203,6 +6203,10 @@ SHA256：%3</translation>
         <source>关闭</source>
         <translation>閉じる</translation>
     </message>
+    <message>
+        <source>导入截图时，只有点击下载才会从本项目的 GitHub 发布页获取识别组件，失败后可选 GitCode 镜像。也可导入离线组件包。截图只在本机识别，不会上传。</source>
+        <translation>スクリーンショットの読み込み時、ダウンロードを選んだ場合にのみプロジェクトの GitHub リリースから画像認識コンポーネントを取得します。失敗したら GitCode ミラーを選べます。オフライン ZIP も利用できます。画像は端末内でのみ認識され、アップロードされません。</translation>
+    </message>
 </context>
 <context>
     <name>DungeonsPage</name>
@@ -11551,6 +11555,26 @@ SHA256：%3</translation>
     <message>
         <source>该名称对应多个副本，请按编号选择；暂时无法确认时可保留未知。</source>
         <translation>同名のコンテンツが複数あります。番号を確認して選択してください。確認できない場合は不明のままにできます。</translation>
+    </message>
+    <message>
+        <source>安装图片识别组件</source>
+        <translation>画像認識コンポーネントのインストール</translation>
+    </message>
+    <message>
+        <source>识别截图需要下载约 103 MiB 的组件，也可以导入已下载的 ZIP 包。校验通过后会自动继续本次识别。截图只在本机处理，不会上传。</source>
+        <translation>画像認識には約 103 MiB のコンポーネントが必要です。ダウンロード済みの ZIP も読み込めます。検証後に認識を自動で再開します。画像はこの端末でのみ処理され、送信されません。</translation>
+    </message>
+    <message>
+        <source>从 GitHub 下载</source>
+        <translation>GitHub からダウンロード</translation>
+    </message>
+    <message>
+        <source>从 GitCode 镜像下载</source>
+        <translation>GitCode ミラーからダウンロード</translation>
+    </message>
+    <message>
+        <source>导入离线组件包</source>
+        <translation>オフライン ZIP を読み込む</translation>
     </message>
 </context>
 <context>
@@ -17259,6 +17283,58 @@ SHA256：%3</translation>
         <source>职业未知 / 待补充</source>
         <translation>ジョブ不明／あとで補完</translation>
     </message>
+    <message>
+        <source>正在下载图片识别组件，已下载 %1 / %2 MiB</source>
+        <translation>画像認識コンポーネントをダウンロード中（%1 / %2 MiB）</translation>
+    </message>
+    <message>
+        <source>正在下载图片识别组件，已下载 %1 MiB</source>
+        <translation>画像認識コンポーネントをダウンロード中（%1 MiB）</translation>
+    </message>
+    <message>
+        <source>正在检查本机图片识别组件…</source>
+        <translation>ローカルの画像認識コンポーネントを確認中…</translation>
+    </message>
+    <message>
+        <source>正在校验图片识别组件…</source>
+        <translation>画像認識コンポーネントを検証中…</translation>
+    </message>
+    <message>
+        <source>正在连接下载源…</source>
+        <translation>ダウンロード先に接続中…</translation>
+    </message>
+    <message>
+        <source>请以普通用户身份重新打开软件，再使用图片识别。</source>
+        <translation>画像認識を使うには、管理者権限なしでアプリを起動し直してください。</translation>
+    </message>
+    <message>
+        <source>当前环境已停用下载，请导入离线组件包。</source>
+        <translation>ダウンロードは無効です。オフラインパッケージを読み込んでください。</translation>
+    </message>
+    <message>
+        <source>无法检查图片识别组件，请重启软件后重试。</source>
+        <translation>画像認識コンポーネントを確認できません。アプリを再起動してお試しください。</translation>
+    </message>
+    <message>
+        <source>组件校验失败，请选择匹配当前版本的完整 ZIP 包或重新下载。</source>
+        <translation>検証に失敗しました。このバージョン用の完全な ZIP を選ぶか、再ダウンロードしてください。</translation>
+    </message>
+    <message>
+        <source>下载失败，请检查网络后重试，或改用其他来源。</source>
+        <translation>ダウンロードに失敗しました。接続を確認して再試行するか、別の入手先を選んでください。</translation>
+    </message>
+    <message>
+        <source>选择离线图片识别组件包</source>
+        <translation>オフライン画像認識パッケージを選択</translation>
+    </message>
+    <message>
+        <source>组件包 (*.zip)</source>
+        <translation>コンポーネントパッケージ (*.zip)</translation>
+    </message>
+    <message>
+        <source>请选择本机磁盘上的 ZIP 组件包。</source>
+        <translation>ローカルドライブにあるコンポーネントの ZIP を選択してください。</translation>
+    </message>
 </context>
 <context>
     <name>mr::IpcBackend</name>
@@ -17479,14 +17555,6 @@ SHA256：%3</translation>
         <translation>画像の読み取りがタイムアウトしたため停止しました。記録の部分だけを残すように画像を切り抜いてから再試行してください。</translation>
     </message>
     <message>
-        <source>缺少本机图片识别组件，暂时无法识别截图。请使用包含图片识别组件的完整安装包重新安装，也可先导入表格或 JSON。图片只在本机识别，不会上传。</source>
-        <translation>この PC に画像読み取りコンポーネントがないため、スクリーンショットを読み取れません。画像読み取りコンポーネントを含む完全なインストーラーでインストールし直すか、先に表や JSON をインポートしてください。画像はこの PC 上だけで読み取り、アップロードはしません。</translation>
-    </message>
-    <message>
-        <source>本机图片识别文件不完整，暂时无法识别截图。请使用完整安装包修复或重新安装后重试。</source>
-        <translation>この PC の画像読み取りファイルが不完全なため、スクリーンショットを読み取れません。完全なインストーラーで修復またはインストールし直してから再試行してください。</translation>
-    </message>
-    <message>
         <source>一次请选择 1 至 %1 张图片。</source>
         <translation>一度に選べる画像は 1～%1 枚です。</translation>
     </message>
@@ -17503,16 +17571,8 @@ SHA256：%3</translation>
         <translation>画像を読み込めないか、読み取り用のコピーを保存できません：%1。画像を保存し直し、一時フォルダーに書き込めるか確認してください。</translation>
     </message>
     <message>
-        <source>本机图片识别组件无法启动。请使用完整安装包修复或重新安装后重试。</source>
-        <translation>この PC の画像読み取りコンポーネントを起動できません。完全なインストーラーで修復またはインストールし直してから再試行してください。</translation>
-    </message>
-    <message>
         <source>识别结果超过 8 MiB，已停止。请裁切图片，只保留记录区域后重试。</source>
         <translation>読み取り結果が 8 MiB を超えたため停止しました。記録の部分だけを残すように画像を切り抜いてから再試行してください。</translation>
-    </message>
-    <message>
-        <source>图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。</source>
-        <translation>画像の読み取りを完了できませんでした：%1。画像を確認してから再試行してください。それでも失敗する場合は、完全なインストーラーで画像読み取りコンポーネントを修復してください。</translation>
     </message>
     <message>
         <source>识别结果过大，已停止。请裁切图片，只保留记录区域后重试。</source>
@@ -17521,6 +17581,22 @@ SHA256：%3</translation>
     <message>
         <source>图片识别结果无法读取。%1</source>
         <translation>画像の読み取り結果を読み込めません。%1</translation>
+    </message>
+    <message>
+        <source>图片未能完成识别：%1。请检查图片后重试。</source>
+        <translation>画像の認識が完了しませんでした（%1）。画像を確認して再試行してください。</translation>
+    </message>
+    <message>
+        <source>缺少本机图片识别组件。请重新选择截图以获取组件，也可先导入表格或 JSON。</source>
+        <translation>画像認識コンポーネントがありません。スクリーンショットを選び直して入手するか、表や JSON を読み込んでください。</translation>
+    </message>
+    <message>
+        <source>本机图片识别文件不完整。请重新选择截图以修复组件。</source>
+        <translation>画像認識ファイルが不足しています。スクリーンショットを選び直して修復してください。</translation>
+    </message>
+    <message>
+        <source>本机图片识别组件无法启动。请重新选择截图以检查组件。</source>
+        <translation>画像認識コンポーネントを起動できません。スクリーンショットを選び直して確認してください。</translation>
     </message>
 </context>
 <context>

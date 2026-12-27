@@ -25,6 +25,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtTest/qtestwheel.h>
@@ -804,7 +805,13 @@ ApplicationWindow {
             secondRow = mrtest::findVisualItem(recordList, QStringLiteral("importRecordRow1"));
             return secondRow != nullptr;
         };
-        QTRY_VERIFY(locateSecondRow());
+        // The mapping dialog has just closed and the workspace has grown to
+        // show its preview. Wait for the new layout before clicking row two.
+        QSignalSpy frames(window, &QQuickWindow::frameSwapped);
+        window->requestUpdate();
+        QTRY_VERIFY(!frames.isEmpty());
+        QTRY_VERIFY(locateSecondRow() && secondRow->isVisible() && secondRow->width() > 0 &&
+                    secondRow->height() > 0);
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(secondRow));
         QTRY_COMPARE(controller.currentRow(), 1);
         QCOMPARE(controller.currentCandidate().value("duty_name").toString(), QStringLiteral("第二副本"));

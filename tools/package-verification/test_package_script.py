@@ -189,7 +189,7 @@ $RepoRoot = {ps_literal(self.repository)}
 $StageDir = {ps_literal(stage)}
 $AllowReusedVersion = $true
 Invoke-Expression (Get-FunctionDefinitions @('Copy-TrackedDocumentation'))
-Invoke-Expression (Get-StatementRange '^Copy-TrackedDocumentation ' '^Install-OcrRuntime ')
+Invoke-Expression (Get-StatementRange '^Copy-TrackedDocumentation ' '^\$qtGraphsContext = Get-QtGraphsContextFromBuild')
 $true | ConvertTo-Json
 """)
         self.assertEqual(set(published), {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()})
@@ -208,7 +208,7 @@ $AllowReusedVersion = ${str(allow).lower()}
 {"$env:PATH = ''" if missing_git else ""}
 Invoke-Expression (Get-FunctionDefinitions @('Copy-TrackedDocumentation'))
 $refusal = $null
-try {{ Invoke-Expression (Get-StatementRange '^Copy-TrackedDocumentation ' '^Install-OcrRuntime ') 3>$null }}
+try {{ Invoke-Expression (Get-StatementRange '^Copy-TrackedDocumentation ' '^\$qtGraphsContext = Get-QtGraphsContextFromBuild') 3>$null }}
 catch {{ $refusal = $_.Exception.Message }}
 @{{ message = [string]$refusal }} | ConvertTo-Json -Compress
 """, failing_git=not missing_git)
@@ -667,6 +667,8 @@ $distributionBlockers = @()
 $qtGraphsContext = $qtPrivateRuntime = $null
 $Verify = [switch]${'true' if verify else 'false'}
 $BuildMetadataPath = {ps_literal(metadata)}
+$OutputRoot = Split-Path -Parent $BuildMetadataPath
+Invoke-Expression (Get-Assignments @('$OcrZipPath'))
 . ([scriptblock]::Create((Get-FunctionDefinitions @('Write-BuildMetadata'))))
 Write-BuildMetadata
 @{{}} | ConvertTo-Json -Compress
@@ -676,6 +678,7 @@ Write-BuildMetadata
     def test_build_metadata_says_whether_the_archive_was_unpacked_and_run(self):
         metadata = self.build_metadata(verify=True)
         self.assertIs(True, metadata["unpack_verified"])
+        self.assertEqual("MentorRecorder-9.9.9-ocr-win-x64.zip", metadata["ocr_component"])
         self.assertEqual({"all": "9.9.8", "CN": "9.9.8", "TC": "9.9.9", "GLOBAL": "9.9.8",
                           "security": "9.9.8"}, metadata["update_policy"])
         self.assertIs(False, self.build_metadata(verify=False)["unpack_verified"])
@@ -694,6 +697,8 @@ $ZipHashPath = $ZipPath + '.sha256'
 $BuildMetadataPath = Join-Path $StageDir 'BUILD-METADATA.json'
 $HashPath = Join-Path $StageDir 'SHA256SUMS.txt'
 $Version = '9.9.9'
+$OutputRoot = Split-Path -Parent $StageDir
+Invoke-Expression (Get-Assignments @('$OcrZipPath', '$OcrZipHashPath'))
 $Configuration = 'Release'
 $IsPrerelease = $false
 $sourceState = [ordered]@{{ Commit = ('a' * 40); Dirty = $false }}
@@ -712,6 +717,7 @@ function Assert-QtPrivateRuntime {{}}
 function Add-MinGwRuntime {{}}
 function Add-OffscreenPlatformPlugin {{}}
 function Add-QtGraphs2DModule {{}}
+function Remove-UnusedQuickStyles {{}}
 function Assert-NoForbiddenPayload {{}}
 function Assert-NoLocalPathLeak {{}}
 function Assert-MultimediaLayout {{}}
@@ -723,10 +729,14 @@ function Compress-Archive([string]$LiteralPath, [string]$DestinationPath, [strin
     Set-Content -LiteralPath $DestinationPath -Value 'partial zip'
     if ($step -eq 'compress') {{ throw 'simulated compress failure' }}
 }}
+function New-OcrComponentArchive([string]$Path) {{
+    Set-Content -LiteralPath $Path -Value 'partial component'
+    if ($step -eq 'component') {{ throw 'simulated component failure' }}
+}}
 function Expand-Archive {{ throw 'simulated unpack failure' }}
 
 # Invoke the production sequence as a child script so a native deploy failure can exit with its own code.
-$steps = (Get-FunctionDefinitions @('Get-StageChecksumLines')) + "`n" +
+$steps = (Get-FunctionDefinitions @('Get-StageChecksumLines', 'Get-ArtifactChecksumLine')) + "`n" +
     (Get-StatementRange '^Write-Host .*packaged_verified_profile_status' '^if \(-not \$NoInstaller\)')
 $scriptFile = {ps_literal(self.directory / "archive-steps.ps1")}
 Set-Content -LiteralPath $scriptFile -Value $steps -Encoding utf8
@@ -737,6 +747,8 @@ try {{ & $scriptFile 6>$null }} catch {{ $refusal = $_.Exception.Message }}
     message = [string]$refusal
     zip_left = Test-Path -LiteralPath $ZipPath
     zip_hash_left = Test-Path -LiteralPath $ZipHashPath
+    component_left = Test-Path -LiteralPath $OcrZipPath
+    component_hash_left = Test-Path -LiteralPath $OcrZipHashPath
     metadata_left = Test-Path -LiteralPath $BuildMetadataPath
     manifest_left = Test-Path -LiteralPath $HashPath
     payload_left = Test-Path -LiteralPath (Join-Path $StageDir 'payload.txt')
@@ -744,7 +756,7 @@ try {{ & $scriptFile 6>$null }} catch {{ $refusal = $_.Exception.Message }}
 """)
 
     def test_failed_deploy_layout_compression_or_unpack_leave_no_claim_or_checksum(self):
-        for step in ("deploy", "layout", "compress", "unpack"):
+        for step in ("deploy", "layout", "compress", "component", "unpack"):
             with self.subTest(step=step):
                 outcome = self.failed_archive_step(step)
                 if step == "deploy":
@@ -753,6 +765,8 @@ try {{ & $scriptFile 6>$null }} catch {{ $refusal = $_.Exception.Message }}
                     self.assertIn(f"simulated {step} failure", outcome["message"])
                 self.assertFalse(outcome["zip_left"])
                 self.assertFalse(outcome["zip_hash_left"])
+                self.assertFalse(outcome["component_left"])
+                self.assertFalse(outcome["component_hash_left"])
                 self.assertFalse(outcome["metadata_left"])
                 self.assertFalse(outcome["manifest_left"])
                 self.assertTrue(outcome["payload_left"])
@@ -893,11 +907,13 @@ $Version = '9.9.9'
 $Force = [switch]${'true' if force else 'false'}
 . ([scriptblock]::Create((Get-Assignments @(
     '$OutputRoot', '$ArtifactName', '$StageDir', '$CollectorStage', '$ZipPath', '$ZipHashPath',
-    '$InstallerPath', '$InstallerHashPath'))))
+    '$InstallerPath', '$InstallerHashPath', '$OcrZipPath', '$OcrZipHashPath'))))
 . ([scriptblock]::Create((Get-FunctionDefinitions @('Remove-IfExists', 'Assert-ReplaceAllowed'))))
 $installer = Join-Path $OutputRoot 'MentorRecorder-9.9.9-setup.exe'
 Set-Content -LiteralPath $installer -Value 'stale installer'
 Set-Content -LiteralPath ($installer + '.sha256') -Value 'stale checksum'
+Set-Content -LiteralPath $OcrZipPath -Value 'stale OCR'
+Set-Content -LiteralPath $OcrZipHashPath -Value 'stale checksum'
 $refusal = $null
 try {{
     . ([scriptblock]::Create((Get-StatementRange '^\\$releaseAssets\\s*=' '^New-Item -ItemType Directory -Path \\$StageDir')))
@@ -908,6 +924,8 @@ catch {{ $refusal = $_.Exception.Message }}
     message = [string]$refusal
     installer_left = Test-Path -LiteralPath $installer
     checksum_left = Test-Path -LiteralPath ($installer + '.sha256')
+    component_left = Test-Path -LiteralPath $OcrZipPath
+    component_hash_left = Test-Path -LiteralPath $OcrZipHashPath
 }} | ConvertTo-Json -Compress
 """)
 
@@ -953,6 +971,9 @@ $results | ConvertTo-Json -Compress
         outcome = self.replace_outputs(force=False)
         self.assertTrue(outcome["refused"])
         self.assertIn("MentorRecorder-9.9.9-setup.exe", outcome["message"])
+        self.assertIn("MentorRecorder-9.9.9-ocr-win-x64.zip", outcome["message"])
+        self.assertTrue(outcome["component_left"])
+        self.assertTrue(outcome["component_hash_left"])
 
     def test_replace_channel_assets_never_discards_unrelated_files(self):
         assets = self.directory / "artifacts" / "MentorRecorder-9.9.9-win-x64-updates"
@@ -974,6 +995,8 @@ $results | ConvertTo-Json -Compress
         self.assertFalse(outcome["refused"], outcome["message"])
         self.assertFalse(outcome["installer_left"])
         self.assertFalse(outcome["checksum_left"])
+        self.assertFalse(outcome["component_left"])
+        self.assertFalse(outcome["component_hash_left"])
 
     # ------------------------------------------------- the Desktop executable
 

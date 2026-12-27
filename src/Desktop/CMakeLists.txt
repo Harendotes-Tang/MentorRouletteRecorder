@@ -246,6 +246,8 @@ set(MR_CPP_SOURCES
     cpp/ImportReplyValidation.h
     cpp/ScreenshotImportStaging.cpp
     cpp/ScreenshotImportStaging.h
+    cpp/OcrComponentJob.cpp
+    cpp/OcrComponentJob.h
     cpp/OfflineOcrEngine.cpp
     cpp/OfflineOcrEngine.h
     cpp/OcrImageSnapshot.h
@@ -842,6 +844,12 @@ target_link_libraries(MentorRecorder.Desktop
 # build tree has no plugins beside the executable, so its tests name the SDK's through
 # QT_PLUGIN_PATH and QML_IMPORT_PATH (tests/Desktop.Tests/CMakeLists.txt).
 if(NOT MR_DEV_BUILD)
+    # MinGW keeps a large COFF symbol table even in Release. Strip only the
+    # distributed executable so development builds retain their symbols.
+    if(MINGW)
+        target_link_options(MentorRecorder.Desktop PRIVATE "$<$<CONFIG:Release>:-s>")
+    endif()
+
     set(MR_QT_CONF "${CMAKE_CURRENT_BINARY_DIR}/qt-conf/qt.conf")
     file(CONFIGURE OUTPUT "${MR_QT_CONF}" CONTENT "[Paths]\nPrefix = .\n")
     set_source_files_properties("${MR_QT_CONF}" PROPERTIES QT_RESOURCE_ALIAS qt.conf)

@@ -254,6 +254,17 @@ class UpdateChannelTests(unittest.TestCase):
         self.sources = []
         self.mirrors = {self.tag: self.mirror}
         self.dependencies = {"v1.10.9": {**self.policy, "CN": "1.10.9"}}
+        self.components = {}
+        self.overrides = {}
+
+    def add_component(self, tag):
+        name = f"MentorRecorder-{tag[1:]}-ocr-win-x64.zip"
+        content = b"detached runtime"
+        self.components[tag] = {name: content,
+                                name + ".sha256": (hashlib.sha256(content).hexdigest() + "  " + name).encode()}
+        if tag == self.tag:
+            self.doc["ocr_component"] = name
+        return name
 
     def sync(self, *, legacy=b'{"version":"1.10.9"}', missing=None, missing_dependency=None):
         files = {}
@@ -263,14 +274,15 @@ class UpdateChannelTests(unittest.TestCase):
             installer = tag.encode()
             data = {exe: installer, checksum: (hashlib.sha256(installer).hexdigest() + "  " + exe).encode(),
                     policy: json.dumps(doc).encode(), build: compatibility}
+            data.update(self.components.get(tag, {}))
             files[tag] = {name: value for name, value in data.items() if name != skipped}
             mirror = self.mirrors.setdefault(tag, FakeMirror())
             mirror.identity["tag_name"] = tag
 
             def verify_release(release, *, installer_only=False):
                 self.assertEqual(release["tag_name"], tag)
-                names = m.artifact_names(tag)
-                self.assertEqual(set(names[:2] if installer_only else names), set(mirror.contents))
+                expected = set(data) - ({policy, build} if installer_only else set())
+                self.assertEqual(expected, set(mirror.contents))
                 mirror.existing = True
 
             mirror.verify_release = verify_release
@@ -278,6 +290,9 @@ class UpdateChannelTests(unittest.TestCase):
         add_release(self.tag, self.doc, legacy, missing)
         for tag, targets in self.dependencies.items():
             doc = dict(self.doc, version=tag[1:], update_policy=targets)
+            doc.pop("ocr_component", None)
+            if tag in self.components:
+                doc["ocr_component"] = f"MentorRecorder-{tag[1:]}-ocr-win-x64.zip"
             compatibility = doc if targets["all"] == tag[1:] else {"version": targets["all"]}
             add_release(tag, doc, json.dumps(compatibility).encode(), missing_dependency)
 
@@ -289,7 +304,8 @@ class UpdateChannelTests(unittest.TestCase):
                 if tag not in files:
                     raise m.Missing("missing release")
                 return dict(SOURCE, tag_name=tag, assets=[
-                    {"name": name, "size": len(value), "digest": "sha256:" + hashlib.sha256(value).hexdigest()}
+                    {"name": name, "size": len(value), "digest": "sha256:" + hashlib.sha256(value).hexdigest(),
+                     **self.overrides.get(name, {})}
                     for name, value in files[tag].items()])
 
             def download(inner, url, path, limit, hosts):
@@ -298,12 +314,57 @@ class UpdateChannelTests(unittest.TestCase):
                 self.assertEqual(m.download_url("github.com", tag, path.name), url)
                 if path.name in (m.POLICY_METADATA, m.LEGACY_METADATA):
                     self.assertEqual(16 * 1024, limit)
+                if path.name.endswith("-ocr-win-x64.zip"):
+                    self.assertEqual(160 * 1024**2, limit)
+                if path.name.endswith(".sha256"):
+                    self.assertEqual(1024, limit)
                 path.write_bytes(value)
                 return len(value), hashlib.sha256(value).hexdigest()
 
         with patch.object(m, "tag_commit", return_value=COMMIT), patch.object(m, "verify_mirror_tag"), \
                 patch.object(m, "RemoteMirror", side_effect=lambda http, tag, directory: self.mirrors[tag]):
             return m.synchronize(Source(), self.tag, self.directory)
+
+    def test_ocr_pair_is_verified_before_metadata_and_required_on_resume(self):
+        name = self.add_component(self.tag)
+        checksum = name + ".sha256"
+        self.sync()
+        expected = (*self.names[:2], name, checksum, *self.names[2:])
+        self.assertEqual(self.mirror.events, [("create", COMMIT)] +
+                         [(step, asset) for asset in expected for step in ("upload", "verify")])
+        del self.mirror.contents[checksum]
+        self.mirror.events.clear()
+        with self.assertRaisesRegex(m.MirrorError, "missing attachments"):
+            self.sync()
+        self.assertFalse(self.mirror.events)
+
+    def test_ocr_pair_is_required_by_metadata_and_bound_to_the_release(self):
+        name = self.add_component(self.tag)
+        for item in (name, name + ".sha256"):
+            with self.subTest(missing=item), self.assertRaises(m.MirrorError):
+                self.sync(missing=item)
+        self.doc["ocr_component"] = "MentorRecorder-1.10.9-ocr-win-x64.zip"
+        with self.assertRaises(m.MirrorError):
+            self.sync()
+        self.doc["ocr_component"] = name
+        self.components.clear()
+        with self.assertRaises(m.MirrorError):
+            self.sync()
+        self.assertFalse(self.mirror.events)
+
+    def test_ocr_refuses_wrong_size_digest_and_checksum_before_publication(self):
+        name = self.add_component(self.tag)
+        checksum = name + ".sha256"
+        for asset, size in ((name, 160 * 1024**2 + 1), (checksum, 1025)):
+            for change in ({"size": size}, {"size": 1}, {"digest": None}, {"digest": "sha256:" + "0" * 64}):
+                self.overrides = {asset: change}
+                with self.subTest(asset=asset, change=change), self.assertRaises(m.MirrorError):
+                    self.sync()
+        self.overrides.clear()
+        self.components[self.tag][checksum] = ("0" * 64 + "  " + name).encode()
+        with self.assertRaisesRegex(m.MirrorError, "checksum mismatch"):
+            self.sync()
+        self.assertFalse(self.mirror.events)
 
     def test_policy_backfills_skipped_universal_and_regional_targets_once_before_publishing(self):
         self.policy.update(all="1.10.8", GLOBAL="1.10.8")
@@ -339,9 +400,11 @@ class UpdateChannelTests(unittest.TestCase):
         self.policy.update(all="1.10.7", GLOBAL="1.10.7", security=None)
         self.dependencies["v1.10.7"] = {**dict.fromkeys(self.policy, "1.10.7"), "security": None}
         self.dependencies["v1.10.9"] = {**self.policy, "CN": "1.10.8"}
+        component = self.add_component("v1.10.9")
         self.sync(legacy=b'{"version":"1.10.7"}')
         self.assertEqual(self.sources, [self.tag, "v1.10.7", "v1.10.9"])
-        self.assertEqual(set(self.mirrors["v1.10.9"].contents), set(m.artifact_names("v1.10.9")[:2]))
+        self.assertEqual(set(self.mirrors["v1.10.9"].contents),
+                         {*m.artifact_names("v1.10.9")[:2], component, component + ".sha256"})
         self.assertIn(m.POLICY_METADATA, self.mirror.contents)
 
     def test_security_cannot_disappear_or_regress_relative_to_backfilled_release(self):

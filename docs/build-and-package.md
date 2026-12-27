@@ -648,7 +648,9 @@ LF 与 CRLF 检出得到同一结论；下次重建 payload 时改为只记录�
 因此修改这两个源文件而不重新构建 payload、更新清单，同样会使工具自测失败，不会继续分发旧的冻结程序。
 准备结果默认位于已忽略的 `artifacts/dependencies/ocr/<cache_id>/runtime`。
 `MR_OCR_DIR` 可指定已有的完整离线运行目录；不带参数运行 `bootstrap-ocr.ps1` 可校验并试运行已准备的目录。
-常规应用构建、打包、准备缓存和用户运行均不为 OCR 下载文件，不搜索系统 Python、Tesseract 或 PATH。
+常规构建、打包和准备缓存均不下载 OCR。用户导入截图时，如果未找到兼容组件，点击下载才会由采集服务从当前版本发布附件获取组件。
+也可在同一提示中导入离线 ZIP。校验依据为编译进采集服务的固定清单，缓存位于用户数据目录的 `ocr-runtime`。
+组件首次获取与本机识别的边界见 [隐私说明](privacy-boundary.md#89-用户主动获取截图识别组件)。
 用户机器无需 Python、7-Zip 或 GPU 运行库。
 未配置 `MR_OCR_DIR` 且没有缓存时，开发构建允许继续，截图识别显示依赖缺失，
 表格导入可用；显式指定路径或已有缓存但内容不完整时构建失败。
@@ -854,7 +856,6 @@ MentorRecorder/
   SHA256SUMS.txt
   THIRD_PARTY_NOTICES.md
   docs\                             用户可读的说明
-  ocr\                              离线截图识别运行目录（见 §4「离线截图识别依赖」）
   protocol-profiles\                协议档案（不含 synthetic\）
 ```
 
@@ -902,7 +903,7 @@ pwsh -File scripts/package.ps1 -Force -Verify -PreviousUpdateMetadata .\previous
 `multimedia\windowsmediaplugin.dll`、`LICENSE`、
 `THIRD_PARTY_NOTICES.md`、`README.md`、`README.zh-TW.md`、`README.en.md`、`README.ja.md`、`CHANGELOG.md`、`SOURCE_CODE.md`、`BUILD-METADATA.json`、
 `SHA256SUMS.txt`、`docs\`（含 `privacy-boundary.md`、`third-party-licenses.md`、
-`release-checklist.md`）、`ocr\OCR-DEPENDENCIES.json`；`ocr\` 另须按固定清单通过离线 OCR 运行目录的核对（`Assert-OcrRuntime`）。
+`release-checklist.md`）。安装包和便携 ZIP 不含 `ocr\`。独立的 `MentorRecorder-<版本>-ocr-win-x64.zip` 内含 `ocr/OCR-DEPENDENCIES.json`、本机运行时、模型和许可，按固定清单核对并独立验证识别。
 
 `docs\` 的内容取自 git 索引中受版本管理的文档（`git ls-files docs/`，排除 `docs/diagrams/`、`docs/plans/`、`docs/reviews/`），
 内容取工作区中的文件（`Copy-TrackedDocumentation`）。git 索引不可读、且显式使用 `-AllowReusedVersion` 时，改用

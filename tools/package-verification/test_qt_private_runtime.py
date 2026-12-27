@@ -93,6 +93,40 @@ class QtPrivateRuntimeTests(unittest.TestCase):
             success=success,
         )
 
+    def test_staging_removes_only_unused_quick_controls_styles(self):
+        controls = self.target / "qml" / "QtQuick" / "Controls"
+        keep = ["Qt6QuickControls2.dll", "Qt6QuickControls2Impl.dll", "Qt6QuickNativeStyle.dll",
+                "styles/qmodernwindowsstyle.dll", "qml/QtQuick/Controls/impl/qmldir",
+                "qml/QtQuick/Controls/Basic/qtquickcontrols2basicstyleplugin.dll"]
+        remove = []
+        for style in ("Fusion", "Imagine", "Material", "Universal", "FluentWinUI3", "Windows",
+                      "Basic", "Custom"):
+            files = keep if style in ("Basic", "Custom") else remove
+            files.extend((f"Qt6QuickControls2{style}.dll", f"Qt6QuickControls2{style}StyleImpl.dll",
+                          f"qml/QtQuick/Controls/{style}/qmldir",
+                          f"qml/QtQuick/Controls/{style}/impl/plugin.dll"))
+        for relative in keep + remove:
+            path = self.target / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+
+        probe = f". {ps(Path(__file__).with_name('package-script-ast.ps1').resolve())}\n" + r"""
+$OutputRoot = Split-Path -Parent $target
+. ([scriptblock]::Create((Get-FunctionDefinitions @('Assert-File', 'Remove-IfExists', 'Remove-UnusedQuickStyles'))))
+Remove-UnusedQuickStyles $target
+"""
+        # Fail before removing anything if the required Basic import is missing.
+        for name in ("qmldir", "qtquickcontrols2basicstyleplugin.dll"):
+            basic = controls / "Basic" / name
+            basic.unlink()
+            self.assertIn("Basic", self.run_ps(probe, success=False))
+            self.assertTrue(all((self.target / path).is_file() for path in remove))
+            basic.write_bytes(b"fixture")
+        self.run_ps(probe)
+        self.run_ps(probe)  # The SDK may omit some or all of the optional imports.
+        actual = {path.relative_to(self.target).as_posix() for path in self.target.rglob("*") if path.is_file()}
+        self.assertEqual(set(keep) | self.payloads.keys(), actual)
+
     def test_matching_release_sdk_passes_without_writing_files(self):
         sentinel = self.target / "unrelated.txt"
         sentinel.write_bytes(b"existing application data")

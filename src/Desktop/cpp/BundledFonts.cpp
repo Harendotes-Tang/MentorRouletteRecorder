@@ -2,6 +2,7 @@
 
 #include <QDebug>
 #include <QFontDatabase>
+#include <QResource>
 #include <QString>
 
 namespace mr {
@@ -16,7 +17,10 @@ bool registerBundledFonts()
                              ":/resources/fonts/NotoSerifSC-Regular.otf",
                              ":/resources/fonts/NotoSerifSC-Bold.otf",
                              ":/resources/fonts/NotoSansSC-Regular.otf"}) {
-        if (QFontDatabase::addApplicationFont(QString::fromLatin1(path)) < 0) {
+        // The embedded resources live for the process. Let Qt keep a view of
+        // uncompressed font bytes instead of reading each face into a heap buffer.
+        const auto bytes = QResource(QString::fromLatin1(path)).uncompressedData();
+        if (bytes.isEmpty() || QFontDatabase::addApplicationFontFromData(bytes) < 0) {
             qWarning("Cannot register bundled font %s", path);
             loaded = false;
         }

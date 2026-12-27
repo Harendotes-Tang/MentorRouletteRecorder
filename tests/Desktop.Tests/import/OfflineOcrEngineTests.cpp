@@ -1,5 +1,7 @@
 #include "DesktopTestRunner.h"
 #include "OcrStubSupport.h"
+#include "ImportRecordsController.h"
+#include "OcrComponentJob.h"
 #include "OfflineOcrEngine.h"
 #include "ScopedEnvironmentVariable.h"
 #include "ScreenshotLayoutSupport.h"
@@ -17,11 +19,13 @@
 #include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
 
+#include <algorithm>
 #include <iterator>
 #include <memory>
 
@@ -192,6 +196,121 @@ private Q_SLOTS:
     {
         for (const auto &name : {"MR_TEST_AI_OCR_LOG", "MR_TEST_AI_OCR_READY", "MR_TEST_AI_OCR_MODE"})
             qunsetenv(name);
+    }
+
+    // Run beside the unpacked Collector. Use the detached ZIP offline by default.
+    // A live request requires an explicit source and an enabled update transport.
+    void detachedComponentResumesRealRecognition()
+    {
+        const QString archive = qEnvironmentVariable("MR_TEST_OCR_COMPONENT_ZIP");
+        const QString source = qEnvironmentVariable("MR_TEST_OCR_LIVE_SOURCE");
+        const bool live = !source.isEmpty();
+        if (!live && archive.isEmpty())
+            QSKIP("Requires the detached release ZIP or an explicit live source and unpacked Collector");
+        if (live) {
+            if (qgetenv("MR_DISABLE_UPDATE_CHECK") != "0")
+                QSKIP("Live OCR test requires explicit MR_DISABLE_UPDATE_CHECK=0");
+            QVERIFY(source == QLatin1String("github") || source == QLatin1String("gitcode"));
+            QVERIFY(archive.isEmpty());
+        } else {
+            QVERIFY(QFileInfo(archive).isFile());
+        }
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        // Exercise the shipping worker environment without the stub's Qt/developer PATH.
+        mr::OfflineOcrEngine::setInheritedEnvironmentForTesting({});
+        const auto restore = qScopeGuard(mrtest::passOcrStubEnvironment);
+        const auto local = data.path().toLocal8Bit();
+        QCOMPARE(QString::fromLocal8Bit(local), data.path());
+        mrtest::ScopedEnvironmentVariable root("MR_DATA_DIR", local);
+        QCOMPARE(qEnvironmentVariable("MR_DATA_DIR"), data.path());
+        mrtest::ScopedEnvironmentVariable transport("MR_DISABLE_UPDATE_CHECK", QByteArray(live ? "0" : "1"));
+        mrtest::ScopedEnvironmentVariable discovery("MR_COLLECTOR_PATH", std::nullopt);
+        const QString path = data.filePath(QStringLiteral("本地 OCR.png"));
+        QImage input(1000, 180, QImage::Format_RGB32);
+        input.fill(Qt::white);
+        QPainter painter(&input);
+        QFont font(QStringLiteral("Microsoft YaHei"));
+        font.setPixelSize(36);
+        painter.setFont(font);
+        painter.drawText(24, 60, QStringLiteral("中文截图 导入记录"));
+        painter.drawText(24, 130, QStringLiteral("MentorRecorder 1234567890"));
+        painter.end();
+        QVERIFY(input.save(path));
+        mr::ImportRecordsController controller;
+        auto *job = controller.findChild<mr::OcrComponentJob *>();
+        auto *engine = controller.findChild<mr::OfflineOcrEngine *>();
+        QVERIFY(job && engine);
+        QSignalSpy recognition(engine, &mr::OfflineOcrEngine::imageRecognized);
+        QSignalSpy ready(job, &mr::OcrComponentJob::ready);
+        controller.importFiles({path});
+        QTRY_COMPARE_WITH_TIMEOUT(controller.ocrComponentState(), QStringLiteral("choice"), 10000);
+        QSignalSpy progress(job, &mr::OcrComponentJob::progress);
+        QSignalSpy verifying(job, &mr::OcrComponentJob::verifying);
+        if (!live) {
+            controller.importOcrComponent(archive);
+            controller.cancel();
+            QVERIFY(!controller.busy());
+            QTRY_VERIFY_WITH_TIMEOUT(job->findChildren<QProcess *>().isEmpty(), 10000);
+            QVERIFY(recognition.isEmpty() && ready.isEmpty());
+
+            controller.importFiles({path});
+            QTRY_COMPARE_WITH_TIMEOUT(controller.ocrComponentState(), QStringLiteral("choice"), 10000);
+            controller.importOcrComponent(archive);
+        } else {
+            const bool mirror = source == QLatin1String("gitcode");
+            QVERIFY(!controller.ocrMirrorAvailable());
+            if (mirror) {
+                // Make only the first attempt fail locally, then use the real mirror.
+                mrtest::ScopedEnvironmentVariable disabled("MR_DISABLE_UPDATE_CHECK", QByteArray("1"));
+                QSignalSpy failures(job, &mr::OcrComponentJob::failed);
+                controller.downloadOcrComponent(false);
+                QTRY_COMPARE_WITH_TIMEOUT(controller.ocrComponentState(), QStringLiteral("failed"), 15000);
+                QCOMPARE(failures.size(), 1);
+                QCOMPARE(failures.first().first().toString(), QStringLiteral("disabled"));
+                QVERIFY(controller.ocrMirrorAvailable() && progress.isEmpty() && ready.isEmpty());
+            }
+            controller.downloadOcrComponent(mirror);
+            const auto children = job->findChildren<QProcess *>(Qt::FindDirectChildrenOnly);
+            const QStringList expected{QStringLiteral("--ocr-component"), source};
+            QVERIFY(std::any_of(children.cbegin(), children.cend(), [&expected](const QProcess *child) {
+                return child->state() != QProcess::NotRunning && child->arguments() == expected;
+            }));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() || controller.ocrComponentState() == QLatin1String("failed"),
+                                live ? 600000 : 60000);
+        QVERIFY2(ready.size() == 1, qPrintable(controller.statusText()));
+        if (live) {
+            QVERIFY(!progress.isEmpty());
+            const auto bytes = progress.last().at(0).toLongLong();
+            const auto total = progress.last().at(1).toLongLong();
+            QVERIFY(bytes > 0 && (!total || bytes == total));
+            QCOMPARE(verifying.size(), 1);
+            qInfo() << "Verified OCR component" << source << "last progress" << bytes << "total" << total;
+        } else {
+            QVERIFY(progress.isEmpty());
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(recognition.size(), 1, 60000);
+        QCOMPARE(recognition.first().at(0).toString(), path);
+        // A word boundary may split the line across several TSV records.
+        // Verify the synthetic input's text independently of segmentation.
+        const auto tsv = recognition.first().at(1).toByteArray();
+        QByteArray text;
+        for (const auto &line : tsv.split('\n')) {
+            const auto fields = line.split('\t');
+            if (fields.size() == 12 && fields.first() == "5")
+                text += fields.last().trimmed();
+        }
+        text.replace(" ", "");
+        QVERIFY2(text.contains(QStringLiteral("中文截图").toUtf8()), tsv.constData());
+        QVERIFY2(text.contains("MentorRecorder"), tsv.constData());
+        const auto installed = ready.first().first().toString();
+        QVERIFY(installed.startsWith(data.path() + QLatin1Char('/'), Qt::CaseInsensitive));
+        mrtest::ScopedEnvironmentVariable noNetwork("MR_DISABLE_UPDATE_CHECK", QByteArray("1"));
+        job->start(QStringLiteral("probe"));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 10000);
+        QCOMPARE(ready.last().first().toString(), installed);
+        QCOMPARE(recognition.size(), 1);
     }
 
     void fixedPackagedPathsNeverFindHostOcr()

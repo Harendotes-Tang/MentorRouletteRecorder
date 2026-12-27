@@ -8,7 +8,7 @@
 3.10.0、ONNX Runtime 1.32.0、CPython 3.12.16，以及固定 PP-OCRv6 小型检测/
 识别模型和 mobile 方向模型。运行时不需要宿主 Python 或 GPU，也不下载模型或上传图片。
 机器可核验的来源、哈希、实际文件和内嵌组件归属、许可证正文及源码地址以
-`docs/licenses/ocr/dependency-manifest.json` schema 2 为准，随包副本为
+`docs/licenses/ocr/dependency-manifest.json` schema 2 为准，独立 OCR 组件包中的副本为
 `ocr/OCR-DEPENDENCIES.json`，完整上游声明随固定 payload 保留于 `ocr/licenses/`。
 清单同时区分冻结运行组件与构建来源组件；主组件许可证和本地职业图标权重的素材
 分发边界见 `THIRD_PARTY_NOTICES.md`。本次 Beta 随包分发固定运行依赖与完整上游声明。

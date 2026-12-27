@@ -62,6 +62,24 @@ private Q_SLOTS:
         QVERIFY(mrtest::registerShippingQml());
     }
 
+    void importDialogIsCreatedOnFirstUseAndReopens()
+    {
+        Shell shell;
+        QVERIFY2(shell.create(), qPrintable(shell.errors));
+        const auto name = QStringLiteral("importRecordsDialog");
+        QVERIFY(!shell.named(name));
+        QVERIFY(shell.call("openImportDialog"));
+        const QPointer<QObject> dialog = shell.named(name);
+        QTRY_VERIFY(dialog && dialog->property("opened").toBool());
+        QVERIFY(dialog->property("width").toReal() > 0);
+        QTest::keyClick(shell.window(), Qt::Key_Escape);
+        QTRY_VERIFY(dialog && !dialog->property("visible").toBool());
+        QVERIFY(shell.call("openImportDialog"));
+        QCOMPARE(shell.named(name), dialog.data());
+        QTRY_VERIFY(dialog && dialog->property("opened").toBool());
+        QVERIFY2(shell.errors.isEmpty(), qPrintable(shell.errors));
+    }
+
     void reflectionDetailsNavigationKeepsTheSameRunSelected()
     {
         Shell shell;
