@@ -12,7 +12,7 @@ pefile==2024.8.26
 # Keep this CPU-only test closure separate from the frozen runtime's build requirements
 # in tools/LocalAiOcr/requirements-build.txt; this file does not deploy the application.
 numpy==2.5.5
-opencv-python-headless==5.0.0.93
+opencv-python-headless==5.1.0.95
 
 # Exercise the real Taiwan Traditional conversion used by the duty-data generator.
 opencc==1.4.2
